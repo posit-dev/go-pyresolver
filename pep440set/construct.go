@@ -92,9 +92,13 @@ var ErrUnrepresentable = errors.New("pep440set: specifier has no version-set equ
 // held, the next success starts a fresh generation, so the memo keeps serving
 // a long-running process's current specifiers while memory stays bounded.
 // Only successes are cached.
+//
+// The text can come from a request, so bytes are bounded too: large entries
+// are skipped, and a generation also rolls over at a byte budget.
 type specGen struct {
-	m sync.Map
-	n atomic.Int64
+	m     sync.Map
+	n     atomic.Int64
+	bytes atomic.Int64
 }
 
 var specMemo = func() *atomic.Pointer[specGen] {
@@ -103,7 +107,19 @@ var specMemo = func() *atomic.Pointer[specGen] {
 	return p
 }()
 
-var specMemoMax int64 = 1 << 13 // a var so a test can shrink it; ~2.3 KB per entry
+// Vars so a test can shrink them.
+var (
+	specMemoMax          int64 = 1 << 13 // entries; ~2.3 KB each on real specifiers
+	specMemoMaxBytes     int64 = 32 << 20
+	specMemoMaxEntrySize int64 = 8 << 10
+)
+
+// specMemoSpanBytes is the measured live size of one span, heap included.
+const specMemoSpanBytes = 1400
+
+func specMemoEntrySize(key string, s Set) int64 {
+	return int64(len(key)) + int64(len(s.spans))*specMemoSpanBytes
+}
 
 // FromSpecifiers converts a PEP 440 specifier set into a version set.
 //
@@ -132,21 +148,27 @@ func FromSpecifiers(ss version.Specifiers) (Set, error) {
 		return s.(Set), nil
 	}
 	s, err := fromSpecifiers(ss, key)
-	if err == nil {
-		if g.n.Load() >= specMemoMax {
-			next := new(specGen)
-			if specMemo.CompareAndSwap(g, next) {
-				g = next
-			} else {
-				g = specMemo.Load()
-			}
-		}
-		// Clone: key may alias a larger string the caller still holds.
-		if _, loaded := g.m.LoadOrStore(strings.Clone(key), s); !loaded {
-			g.n.Add(1)
+	if err != nil {
+		return s, err
+	}
+	size := specMemoEntrySize(key, s)
+	if size > specMemoMaxEntrySize {
+		return s, nil
+	}
+	if g.n.Load() >= specMemoMax || g.bytes.Load()+size > specMemoMaxBytes {
+		next := new(specGen)
+		if specMemo.CompareAndSwap(g, next) {
+			g = next
+		} else {
+			g = specMemo.Load()
 		}
 	}
-	return s, err
+	// Clone: key may alias a larger string the caller still holds.
+	if _, loaded := g.m.LoadOrStore(strings.Clone(key), s); !loaded {
+		g.n.Add(1)
+		g.bytes.Add(size)
+	}
+	return s, nil
 }
 
 // fromSpecifiers does the work; text is ss.String(), passed in so a miss
@@ -163,22 +185,34 @@ func fromSpecifiers(ss version.Specifiers, text string) (Set, error) {
 		return Set{}, fmt.Errorf("%w: %s", ErrUnrepresentable, text)
 	}
 
+	// Other operators give at most one span each; != holes are merged in one
+	// sort and cut out once, since cutting them one by one is quadratic.
 	out := All()
+	var holes []span
 	for _, sp := range ss.List() {
-		one, err := fromSpecifier(sp)
+		one, excluded, err := fromSpecifier(sp)
 		if err != nil {
 			return Set{}, err
 		}
+		if excluded {
+			holes = append(holes, one.spans...)
+			continue
+		}
 		out = out.Intersect(one)
+	}
+	if len(holes) > 0 {
+		out = out.Intersect(newSet(holes...).Complement())
 	}
 	return out, nil
 }
 
-func fromSpecifier(sp version.Specifier) (Set, error) {
+// fromSpecifier returns the set one specifier matches. For != it returns the
+// set it excludes instead, with excluded set, so the caller can merge holes.
+func fromSpecifier(sp version.Specifier) (s Set, excluded bool, err error) {
 	op, operand := sp.Operator(), strings.TrimSpace(sp.Version())
 
 	if op == "===" {
-		return Set{}, fmt.Errorf("%w: %s%s", ErrUnrepresentable, op, operand)
+		return Set{}, false, fmt.Errorf("%w: %s%s", ErrUnrepresentable, op, operand)
 	}
 
 	if strings.HasSuffix(operand, ".*") {
@@ -187,21 +221,17 @@ func fromSpecifier(sp version.Specifier) (Set, error) {
 			prefix := strings.TrimSuffix(operand, ".*")
 			lo, hi, err := releasePrefixSpan(prefix)
 			if err != nil {
-				return Set{}, err
+				return Set{}, false, err
 			}
-			s := newSet(span{lo, hi})
-			if op == "!=" {
-				return s.Complement(), nil
-			}
-			return s, nil
+			return newSet(span{lo, hi}), op == "!=", nil
 		default:
-			return Set{}, fmt.Errorf("%w: %s%s", ErrUnrepresentable, op, operand)
+			return Set{}, false, fmt.Errorf("%w: %s%s", ErrUnrepresentable, op, operand)
 		}
 	}
 
 	v, err := version.Parse(operand)
 	if err != nil {
-		return Set{}, fmt.Errorf("pep440set: operand %q: %w", operand, err)
+		return Set{}, false, fmt.Errorf("pep440set: operand %q: %w", operand, err)
 	}
 
 	switch op {
@@ -209,42 +239,42 @@ func fromSpecifier(sp version.Specifier) (Set, error) {
 		// The operand cannot carry a local label here (the grammar rejects it),
 		// and the prospective version's label is ignored, so the lowest
 		// matching position is the operand itself.
-		return newSet(span{newBound(v, edgeAt), posInf()}), nil
+		return newSet(span{newBound(v, edgeAt), posInf()}), false, nil
 	case ">":
 		lo, err := greaterThanBound(v)
 		if err != nil {
-			return Set{}, err
+			return Set{}, false, err
 		}
-		return newSet(span{lo, posInf()}), nil
+		return newSet(span{lo, posInf()}), false, nil
 	case "<=":
 		// A local label on the prospective version is ignored, so every local
 		// variant of the operand still matches.
-		return newSet(span{negInf(), newBound(v, edgeAboveLocals)}), nil
+		return newSet(span{negInf(), newBound(v, edgeAboveLocals)}), false, nil
 	case "<":
 		hi, err := lessThanBound(v)
 		if err != nil {
-			return Set{}, err
+			return Set{}, false, err
 		}
-		return newSet(span{negInf(), hi}), nil
+		return newSet(span{negInf(), hi}), false, nil
 	case "==", "=", "":
-		return Exactly(v), nil
+		return Exactly(v), false, nil
 	case "!=":
-		return Exactly(v).Complement(), nil
+		return Exactly(v), true, nil
 	case "~=":
 		// ~=X.Y is >=X.Y combined with ==X.*, and the prefix comes from the RAW
 		// operand text -- see compatibleUpperBound.
 		hi, ok, err := compatibleUpperBound(operand)
 		if err != nil {
-			return Set{}, err
+			return Set{}, false, err
 		}
 		if !ok {
 			// The `==prefix.*` half matches nothing, so the conjunction is
 			// empty however permissive the `>=` half is.
-			return Empty(), nil
+			return Empty(), false, nil
 		}
-		return newSet(span{newBound(v, edgeAt), hi}), nil
+		return newSet(span{newBound(v, edgeAt), hi}), false, nil
 	default:
-		return Set{}, fmt.Errorf("%w: unknown operator %q", ErrUnrepresentable, op)
+		return Set{}, false, fmt.Errorf("%w: unknown operator %q", ErrUnrepresentable, op)
 	}
 }
 

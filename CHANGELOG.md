@@ -13,6 +13,11 @@ served it.
 
 ## [Unreleased]
 
+### Fixed
+
+- `pep440set.FromSpecifiers` no longer takes quadratic time on many `!=` specifiers: 50,000 now build in under a second, where 16,000 took 33 s.
+- The `FromSpecifiers` memo no longer keeps sets of any size. It skips entries over 8 KiB and starts a new generation at 32 MiB, so a 1 MiB specifier can no longer keep about 200 MB alive.
+
 ## [0.29.0] - 2026-11-21
 
 ### Added
