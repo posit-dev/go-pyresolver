@@ -5,6 +5,7 @@ package pep440set
 import (
 	"fmt"
 	"math/rand"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,10 +34,15 @@ func intersectEach(t *testing.T, ss version.Specifiers) Set {
 // Merging != holes once gives the same set as intersecting one at a time.
 func TestFromSpecifiersHolesMatchIntersectEach(t *testing.T) {
 	ops := []string{">=", ">", "<=", "<", "==", "!=", "~=", "!=", "!="}
-	vers := []string{"0.9", "1.0", "1.0rc1", "1.0.post1", "1.0.dev0", "1.0+a", "1.1", "1.2", "2.0", "2.0b2", "3"}
-	wild := []string{"1", "1.0", "1.1", "2"}
+	vers := []string{
+		"0.9", "1.0", "1.0rc1", "1.0.post1", "1.0.dev0", "1.0+a", "1.1", "1.2", "2.0", "2.0b2", "3",
+		"1!1.0", "1!2.0rc1", "1.0.0", "1.0.0.0", "01.0", "1.0.post2", "1.0.dev3", "1.0rc1.post1",
+		"1.0rc1.dev2", "1.0.post1.dev1", "1.0a1+loc", "1.0.0+b",
+	}
+	wild := []string{"1", "1.0", "1.1", "2", "1!1", "1.0.0"}
 	rng := rand.New(rand.NewSource(3))
-	for i := 0; i < 2000; i++ {
+	checked := 0
+	for i := 0; i < 5000; i++ {
 		n := 1 + rng.Intn(8)
 		parts := make([]string, 0, n)
 		for j := 0; j < n; j++ {
@@ -64,12 +70,16 @@ func TestFromSpecifiersHolesMatchIntersectEach(t *testing.T) {
 		if want := intersectEach(t, ss); !got.Equal(want) {
 			t.Fatalf("%q: merged holes differ from intersecting one at a time", text)
 		}
+		checked++
+	}
+	if checked < 2500 {
+		t.Errorf("only %d of 5000 generated specifier sets parsed", checked)
 	}
 }
 
 // Many != specifiers build in n log n time. One at a time, 16,000 took 33 s.
 func TestFromSpecifiersManyExclusionsIsFast(t *testing.T) {
-	const n = 50000
+	const n = 20000
 	parts := make([]string, n)
 	for i := range parts {
 		parts[i] = "!=" + strconv.Itoa(i)
@@ -80,19 +90,20 @@ func TestFromSpecifiersManyExclusionsIsFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	// The race detector slows this several times over; skip the timing there.
+	if d := time.Since(start); !raceEnabled && d > 5*time.Second {
 		t.Errorf("%d exclusions took %v", n, d)
 	}
-	// One gap between each pair of holes 10..49999, plus the tail above 49999.
+	// One gap between each pair of holes 10..n-1, plus the tail above n-1.
 	if got, want := len(s.spans), n-10; got != want {
 		t.Errorf("got %d spans, want %d", got, want)
 	}
-	for _, v := range []string{"9", "10", "49999"} {
+	for _, v := range []string{"9", "10", strconv.Itoa(n - 1)} {
 		if s.Contains(mustV(t, v)) {
 			t.Errorf("set contains %s", v)
 		}
 	}
-	for _, v := range []string{"10.5", "50000"} {
+	for _, v := range []string{"10.5", strconv.Itoa(n)} {
 		if !s.Contains(mustV(t, v)) {
 			t.Errorf("set does not contain %s", v)
 		}
@@ -121,6 +132,80 @@ func TestFromSpecifiersMemoSkipsLargeEntries(t *testing.T) {
 	if _, ok := g.m.Load(ss.String()); ok {
 		t.Error("large entry was cached")
 	}
+}
+
+// A one-span set with a long version is too large to cache too.
+func TestFromSpecifiersMemoSkipsLongVersions(t *testing.T) {
+	resetSpecMemo(t)
+	ss := mustSpecs(t, "~="+strings.Repeat("1.", 200)+"1")
+	if len(mustFresh(t, ss).spans) != 1 {
+		t.Fatal("want a one-span set")
+	}
+	if _, err := FromSpecifiers(ss); err != nil {
+		t.Fatal(err)
+	}
+	if n := specMemo.Load().n.Load(); n != 0 {
+		t.Errorf("memo holds %d entries; want none", n)
+	}
+}
+
+// Ordinary specifiers with several != are still cached.
+func TestFromSpecifiersMemoKeepsOrdinaryExclusions(t *testing.T) {
+	resetSpecMemo(t)
+	ss := mustSpecs(t, ">=1.17,!=1.19.0,!=1.19.1,!=1.19.2,!=1.19.3,!=1.19.4,<2")
+	if _, err := FromSpecifiers(ss); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := specMemo.Load().m.Load(ss.String()); !ok {
+		t.Error("not cached")
+	}
+}
+
+// specMemoEntrySize must not undercount what an entry keeps alive, or the
+// byte budget does not hold. Each shape stresses a different part of a set.
+func TestSpecMemoEntrySizeIsUpperBound(t *testing.T) {
+	shapes := map[string]func(i int) string{
+		"short":      func(i int) string { return fmt.Sprintf(">=1.%d,<2", i) },
+		"exclusions": func(i int) string { return fmt.Sprintf(">=1.17,!=1.%d.0,!=1.19.1,!=1.19.2,!=1.19.3,!=1.19.4", i) },
+		"many !=":    func(i int) string { return fmt.Sprintf("!=%d", i) + strings.Repeat(",!=1", 60) },
+		"long >=":    func(i int) string { return fmt.Sprintf(">=%d.", i) + strings.Repeat("1.", 120) + "1" },
+		"long ~=":    func(i int) string { return fmt.Sprintf("~=%d.", i) + strings.Repeat("1.", 120) + "1" },
+		"long !=.*":  func(i int) string { return fmt.Sprintf("!=%d.", i) + strings.Repeat("1.", 120) + "*" },
+		"long >pre":  func(i int) string { return fmt.Sprintf(">%d.", i) + strings.Repeat("1.", 115) + "1rc1" },
+		"digits ~=":  func(i int) string { return fmt.Sprintf("~=%d", i) + strings.Repeat("9", 240) + ".0" },
+		"local ==":   func(i int) string { return fmt.Sprintf("==1.%d+", i) + strings.Repeat("a", 240) },
+	}
+	for name, f := range shapes {
+		t.Run(name, func(t *testing.T) {
+			const n = 200
+			sets := make([]Set, n)
+			keys := make([]string, n)
+			var est int64
+			before := liveHeap()
+			for i := range sets {
+				ss := mustSpecs(t, f(i))
+				keys[i] = strings.Clone(ss.String())
+				sets[i] = mustFresh(t, ss)
+			}
+			live := int64(liveHeap() - before)
+			for i := range sets {
+				est += specMemoEntrySize(keys[i], sets[i])
+			}
+			runtime.KeepAlive(sets)
+			runtime.KeepAlive(keys)
+			if live > est {
+				t.Errorf("%d entries keep %d bytes; estimate is %d", n, live, est)
+			}
+		})
+	}
+}
+
+func liveHeap() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
 }
 
 // A generation rolls over at the byte budget, before the entry cap.

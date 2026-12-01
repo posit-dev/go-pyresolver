@@ -109,16 +109,21 @@ var specMemo = func() *atomic.Pointer[specGen] {
 
 // Vars so a test can shrink them.
 var (
-	specMemoMax          int64 = 1 << 13 // entries; ~2.3 KB each on real specifiers
+	specMemoMax          int64 = 1 << 13 // entries
 	specMemoMaxBytes     int64 = 32 << 20
-	specMemoMaxEntrySize int64 = 8 << 10
+	specMemoMaxEntrySize int64 = 32 << 10
 )
 
-// specMemoSpanBytes is the measured live size of one span, heap included.
-const specMemoSpanBytes = 1400
+// An upper bound on an entry's live size, from measurement. Long versions are
+// charged per key byte: their segments are kept in several bounds.
+const (
+	specMemoEntryBytes   = 1 << 10
+	specMemoSpanBytes    = 2 << 10
+	specMemoKeyByteBytes = 128
+)
 
 func specMemoEntrySize(key string, s Set) int64 {
-	return int64(len(key)) + int64(len(s.spans))*specMemoSpanBytes
+	return specMemoEntryBytes + int64(len(s.spans))*specMemoSpanBytes + int64(len(key))*specMemoKeyByteBytes
 }
 
 // FromSpecifiers converts a PEP 440 specifier set into a version set.
