@@ -13,6 +13,11 @@ served it.
 
 ## [Unreleased]
 
+### Fixed
+
+- `pep440set.FromSpecifiers` builds a set with many `!=` specifiers in one pass instead of one intersection per specifier.
+- The `FromSpecifiers` memo is bounded by an estimate of bytes as well as by entry count. Large entries are not cached, and a generation also rolls over at a byte budget.
+
 ## [0.29.0] - 2026-11-21
 
 ### Added
