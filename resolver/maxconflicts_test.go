@@ -118,3 +118,34 @@ func TestResolveClashFirstReachesSolver(t *testing.T) {
 		t.Errorf("ClashFirst on the solver = %v, want [true]", got)
 	}
 }
+
+func TestResolveClashDeferInvolvedReachesSolver(t *testing.T) {
+	var got []bool
+	defer resolver.OnSolver(func(s *solver.Solver[provider.Package, pep440set.Set]) {
+		got = append(got, s.ClashDeferInvolved)
+	})()
+	opts := testOptions(t)
+	opts.ClashThreshold = 2
+	opts.ClashDeferInvolved = true
+	if _, err := resolver.Resolve(context.Background(), mustRequirements(t, "a"), conflictFixture(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []bool{true}) {
+		t.Errorf("ClashDeferInvolved on the solver = %v, want [true]", got)
+	}
+}
+
+func TestResolveClashDeferInvolvedOffByDefault(t *testing.T) {
+	var got []bool
+	defer resolver.OnSolver(func(s *solver.Solver[provider.Package, pep440set.Set]) {
+		got = append(got, s.ClashDeferInvolved)
+	})()
+	opts := testOptions(t)
+	opts.ClashThreshold = 2
+	if _, err := resolver.Resolve(context.Background(), mustRequirements(t, "a"), conflictFixture(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []bool{false}) {
+		t.Errorf("ClashDeferInvolved on the solver = %v, want [false]", got)
+	}
+}
