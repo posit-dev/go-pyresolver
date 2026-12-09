@@ -136,15 +136,17 @@ type Options struct {
 	// solver finds first, so a pin may move when one is turned on.
 
 	// MergeDependencies, RunningSatisfier, StoredKeys, StableDiscovery,
-	// OwnOrder, ClashThreshold and ClashFirst set the go-pubgrub Solver field of the same
-	// name. See go-pubgrub for what each one does.
-	MergeDependencies bool
-	RunningSatisfier  bool
-	StoredKeys        bool
-	StableDiscovery   bool
-	OwnOrder          bool
-	ClashThreshold    int
-	ClashFirst        bool
+	// OwnOrder, ClashThreshold, ClashFirst and ClashDeferInvolved set the go-pubgrub
+	// Solver field of the same name. See go-pubgrub for what each one does.
+	// ClashDeferInvolved only has an effect with a positive ClashThreshold.
+	MergeDependencies  bool
+	RunningSatisfier   bool
+	StoredKeys         bool
+	StableDiscovery    bool
+	OwnOrder           bool
+	ClashThreshold     int
+	ClashFirst         bool
+	ClashDeferInvolved bool
 
 	// PrereleaseIfNoFinal drops a package's pre-releases from the candidates
 	// when it has a final release, unless AllowPrerelease names it or some
@@ -506,6 +508,7 @@ func resolveOnce(
 		s.OwnOrder = opts.OwnOrder
 		s.ClashThreshold = opts.ClashThreshold
 		s.ClashFirst = opts.ClashFirst
+		s.ClashDeferInvolved = opts.ClashDeferInvolved
 		s.MaxConflicts = opts.MaxConflicts
 		// Stop on cancel, deadline or step budget; the error unwraps to the cause.
 		s.Interrupt = steps.interrupt(ctx)

@@ -13,6 +13,10 @@ served it.
 
 ## [Unreleased]
 
+### Added
+
+- `Options.ClashDeferInvolved`: passes go-pubgrub's `ClashDeferInvolved` through (opt-in; needs `ClashThreshold`).
+
 ### Fixed
 
 - `pep440set.FromSpecifiers` builds a set with many `!=` specifiers in one pass instead of one intersection per specifier.
