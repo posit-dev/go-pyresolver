@@ -59,8 +59,7 @@ go test ./...
 go vet ./...
 ```
 
-Module floor is **Go 1.25**, matching `go-python-packaging` (conservative for a
-public library; PPM consumes it fine at 1.26).
+Module floor is **Go 1.27.2**, matching `go-python-packaging`.
 
 ## License
 
