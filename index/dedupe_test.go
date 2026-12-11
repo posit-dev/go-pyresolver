@@ -7,6 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
 
 	rsf "github.com/rstudio/repository-snapshot-format"
@@ -296,7 +299,10 @@ func TestUnparseableVersionKeysPropagatesNotFound(t *testing.T) {
 // the public accessors: an over-cap key is reported by UnparseableVersionKeys
 // and absent from Versions, while the at-cap and normal keys stay.
 func TestOverLongVersionKeyIsUnparseableThroughRSFIndex(t *testing.T) {
-	atCap, overCap := longVersionKey(maxVersionKeyBytes), longVersionKey(maxVersionKeyBytes+1)
+	// overCap must be a different version from atCap, or removing the cap would
+	// collapse them into one class and leave Versions unchanged.
+	atCap := longVersionKey(maxVersionKeyBytes)
+	overCap := strings.TrimSuffix(longVersionKey(maxVersionKeyBytes+1), "1") + "2"
 
 	path := filepath.Join(t.TempDir(), "overlong.rsf")
 	f, err := os.Create(path)
@@ -348,12 +354,10 @@ func TestOverLongVersionKeyIsUnparseableThroughRSFIndex(t *testing.T) {
 	for _, v := range vers {
 		got = append(got, v.String())
 	}
-	if len(got) != 2 {
-		t.Fatalf("Versions = %d entries, want 2 (1.0 and the at-cap key)", len(got))
-	}
-	for _, g := range got {
-		if len(g) > maxVersionKeyBytes {
-			t.Errorf("Versions returned an over-cap key (%d bytes)", len(g))
-		}
+	sort.Strings(got)
+	// Version.String() is canonical: the zero-padded at-cap key prints as "1.1",
+	// the over-cap one would print as "1.2".
+	if want := []string{"1.0", "1.1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Versions = %q, want exactly %q (the over-cap key is \"1.2\")", got, want)
 	}
 }
