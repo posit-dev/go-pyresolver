@@ -19,6 +19,7 @@ served it.
 
 ### Fixed
 
+- Version keys longer than 1024 bytes are now reported as unparseable instead of being parsed (#117, rstudio/package-manager#23491).
 - `pep440set.FromSpecifiers` builds a set with many `!=` specifiers in one pass instead of one intersection per specifier.
 - The `FromSpecifiers` memo is bounded by an estimate of bytes as well as by entry count. Large entries are not cached, and a generation also rolls over at a byte budget.
 

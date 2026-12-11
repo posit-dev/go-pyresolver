@@ -5,7 +5,13 @@ package index
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+
+	rsf "github.com/rstudio/repository-snapshot-format"
+
+	"github.com/posit-dev/go-pyresolver/pypirsf"
 )
 
 // TestVersionsReturnsNoEqualDuplicates pins the interface contract: no two
@@ -283,5 +289,71 @@ func TestUnparseableVersionKeysPropagatesNotFound(t *testing.T) {
 	_, err := idx.UnparseableVersionKeys(context.Background(), NewPackageName("nonexistent"))
 	if !errors.Is(err, ErrPackageNotFound) {
 		t.Errorf("expected ErrPackageNotFound for an unknown package, got %v", err)
+	}
+}
+
+// TestOverLongVersionKeyIsUnparseableThroughRSFIndex checks the byte cap through
+// the public accessors: an over-cap key is reported by UnparseableVersionKeys
+// and absent from Versions, while the at-cap and normal keys stay.
+func TestOverLongVersionKeyIsUnparseableThroughRSFIndex(t *testing.T) {
+	atCap, overCap := longVersionKey(maxVersionKeyBytes), longVersionKey(maxVersionKeyBytes+1)
+
+	path := filepath.Join(t.TempDir(), "overlong.rsf")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("creating fixture: %v", err)
+	}
+	w := rsf.NewWriter(f)
+	rec := pypirsf.PackageRecord{
+		CanonicalName: "longkeys",
+		ProjectName:   "LongKeys",
+		Snapshots: []pypirsf.SnapshotRecord{
+			{Snapshot: "2026080100", Version: "1.0", ReleaseDate: "\x00\x01", Summary: "x"},
+		},
+		Deps: buildStoredDepsField([]fixtureVersion{
+			{version: "1.0"}, {version: atCap}, {version: overCap},
+		}),
+		Depsdict: buildDepsdictField(),
+	}
+	if _, err := w.WriteObject(rec); err != nil {
+		t.Fatalf("writing fixture: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("closing fixture: %v", err)
+	}
+	file, err := pypirsf.Open(path)
+	if err != nil {
+		t.Fatalf("pypirsf.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	idx, err := NewRSFIndex(file, "overlong-rsf")
+	if err != nil {
+		t.Fatalf("NewRSFIndex: %v", err)
+	}
+
+	ctx := context.Background()
+	bad, err := idx.UnparseableVersionKeys(ctx, NewPackageName("longkeys"))
+	if err != nil {
+		t.Fatalf("UnparseableVersionKeys: %v", err)
+	}
+	if len(bad) != 1 || bad[0] != overCap {
+		t.Errorf("unparseable = %d keys, want only the over-cap key", len(bad))
+	}
+
+	vers, err := idx.Versions(ctx, NewPackageName("longkeys"))
+	if err != nil {
+		t.Fatalf("Versions: %v", err)
+	}
+	var got []string
+	for _, v := range vers {
+		got = append(got, v.String())
+	}
+	if len(got) != 2 {
+		t.Fatalf("Versions = %d entries, want 2 (1.0 and the at-cap key)", len(got))
+	}
+	for _, g := range got {
+		if len(g) > maxVersionKeyBytes {
+			t.Errorf("Versions returned an over-cap key (%d bytes)", len(g))
+		}
 	}
 }

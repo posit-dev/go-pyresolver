@@ -125,6 +125,31 @@ func TestDedupeEqualityClassesReportsRejectedKeys(t *testing.T) {
 	}
 }
 
+// longVersionKey returns a valid PEP 440 key of exactly n bytes.
+func longVersionKey(n int) string {
+	return "1." + strings.Repeat("0", n-len("1.")-1) + "1"
+}
+
+// TestDedupeEqualityClassesRejectsOverLongKeys pins the byte cap: a key over
+// maxVersionKeyBytes is rejected unparsed, one of exactly the cap is parsed.
+func TestDedupeEqualityClassesRejectsOverLongKeys(t *testing.T) {
+	atCap, overCap := longVersionKey(maxVersionKeyBytes), longVersionKey(maxVersionKeyBytes+1)
+	if len(atCap) != maxVersionKeyBytes || len(overCap) != maxVersionKeyBytes+1 {
+		t.Fatalf("fixture lengths %d, %d", len(atCap), len(overCap))
+	}
+	// Without the cap both parse, so the rejection below is the cap's doing.
+	mustParse(t, atCap)
+	mustParse(t, overCap)
+
+	got := DedupeEqualityClasses([]string{overCap, "1.0", atCap})
+	if want := []string{"1.0", atCap}; !reflect.DeepEqual(keysOf(got.Classes), want) {
+		t.Fatalf("Classes = %d keys, want [1.0 at-cap key]", len(got.Classes))
+	}
+	if len(got.Rejected) != 1 || got.Rejected[0] != overCap {
+		t.Fatalf("Rejected = %d keys, want only the over-cap key", len(got.Rejected))
+	}
+}
+
 // TestDedupeEqualityClassesIsDeterministic is the regression net for the reason
 // the lexicographic tiebreak exists. Callers build the key slice by ranging a
 // map, so the input order is effectively random; the output must not be.
