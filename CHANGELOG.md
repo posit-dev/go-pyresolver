@@ -22,6 +22,10 @@ served it.
 - `pep440set.FromSpecifiers` builds a set with many `!=` specifiers in one pass instead of one intersection per specifier.
 - The `FromSpecifiers` memo is bounded by an estimate of bytes as well as by entry count. Large entries are not cached, and a generation also rolls over at a byte budget.
 
+### Changed
+
+- Requires go-python-packaging v0.14.0, which needs Go 1.27.2 or later.
+
 ## [0.29.0] - 2026-11-21
 
 ### Added

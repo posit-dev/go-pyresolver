@@ -104,7 +104,7 @@ go test ./...
 go vet ./...
 ```
 
-Module floor is **Go 1.25**, matching `go-python-packaging`.
+Module floor is **Go 1.27.2**, matching `go-python-packaging`.
 
 Dependencies: `go-python-packaging`, `repository-snapshot-format`, and
 `klauspost/compress`. Pin `go-python-packaging` at **v0.3.0 or later**. Earlier
