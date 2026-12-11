@@ -71,6 +71,10 @@ type DedupeResult struct {
 	Rejected []string
 }
 
+// maxVersionKeyBytes is the longest version key that is parsed. It matches
+// Package Manager's fieldlimit.MaxVersionBytes; longer keys count as unparseable.
+const maxVersionKeyBytes = 1 << 10
+
 // DedupeEqualityClasses collapses stored version keys into PEP 440 equality
 // classes and returns one representative per class, sorted ascending by the
 // parsed version. The result is never nil, and no two elements compare equal, so
@@ -114,6 +118,10 @@ func DedupeEqualityClasses(keys []string) DedupeResult {
 	candidates := make([]EqualityClass, 0, len(keys))
 	var rejected []string
 	for _, raw := range keys {
+		if len(raw) > maxVersionKeyBytes {
+			rejected = append(rejected, raw)
+			continue
+		}
 		v, parseErr := version.Parse(raw)
 		if parseErr != nil {
 			rejected = append(rejected, raw)
