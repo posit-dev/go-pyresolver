@@ -129,7 +129,7 @@ predates the conformance work and has a local-label ordering bug.
 ### Verify lint matches CI before claiming "lint clean"
 
 CI runs `golangci-lint` via `golangci/golangci-lint-action@v9`, pinned to
-golangci-lint **v2.11.2**. Reproduce it exactly from the module root:
+golangci-lint **v2.14.0**. Reproduce it exactly from the module root:
 
 ```bash
 golangci-lint config verify   # config must load
