@@ -3,6 +3,7 @@
 package provider
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/posit-dev/go-pyresolver/index"
@@ -19,7 +20,8 @@ import (
 // A run is only ever made of versions that were READ and found to carry the
 // same dependency (same package, equal allowed set): the claim "every version
 // in Depender depends on X" is then true of each published member. The run
-// stops at the first neighbour that differs, cannot be read, has a reason it
+// stops at the first neighbour that differs, cannot be read, would have to be
+// waited for (neighbours are read under index.WithNoWait), has a reason it
 // would not be offered, is rejected for wheel tags, or is on the other side of
 // the final/pre-release divide from the version asked about. That last rule
 // matters: a run spanning finals and their interleaved pre-releases changes
@@ -50,10 +52,12 @@ const (
 
 // neighbour is the memoized pure dependency list of one version, or ok=false
 // when the version cannot take part in a run. deps is p.built's slice, shared
-// and read-only.
+// and read-only. wouldWait marks a version the index would have had to wait for;
+// projectDependencies forgets it once the solver reads that version for real.
 type neighbour struct {
-	deps []dependency
-	ok   bool
+	deps      []dependency
+	ok        bool
+	wouldWait bool
 }
 
 // widenDepender sets Depender on each dependency of (pkg, v): the run of
@@ -167,6 +171,10 @@ type nbrKey struct {
 
 // neighbourDeps reads w's dependencies without recording anything. A fresh read
 // costs one unit of *budget; when none is left the answer is "cannot join".
+//
+// The read never waits on a remote service: a run is an optimisation, and most
+// neighbours are versions the solve never picks. A record that is not at hand is
+// "cannot join", which only makes the run shorter.
 func (p *Provider) neighbourDeps(pkg Package, w version.Version, budget *int) neighbour {
 	key := nbrKey{pkg, w.String()}
 	if nb, ok := p.nbrs[key]; ok {
@@ -177,13 +185,15 @@ func (p *Provider) neighbourDeps(pkg Package, w version.Version, budget *int) ne
 	}
 	*budget--
 	var nb neighbour
-	if meta, reason, _, err := p.metadata(pkg, w); err == nil && reason == "" {
+	meta, reason, _, err := p.metadataCtx(index.WithNoWait(p.ctx), pkg, w)
+	if err == nil && reason == "" {
 		if _, rejected := p.rejectedForWheelTags(meta); !rejected {
 			if b, err := p.builtEntry(pkg, w, meta); err == nil && b.reason == "" {
 				nb = neighbour{deps: b.deps, ok: true}
 			}
 		}
 	}
+	nb.wouldWait = errors.Is(err, index.ErrWouldWait)
 	p.nbrs[key] = nb
 	return nb
 }
