@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"os"
 	"sort"
 	"sync"
 	"testing"
@@ -253,13 +254,15 @@ func TestCheckAnswerCatchesBrokenAnswers(t *testing.T) {
 }
 
 // pendingSeeds is how many random universes TestPendingNeighboursGiveValidAnswers
-// solves in each mode: all 20000 in the plain run (about 45 s), the first 2000
-// under the race detector, which is many times slower.
+// solves in each mode: 2000 by default (a few seconds), all 20000 with
+// GPR_FULL_CORPUS=1 (about 45 s). The full run, at the fix, found 0 invalid answers
+// and 0 new failures; pins differed in 1 (default) and 8 (tier2) of 17716 solved
+// universes, every time matching the runs-off answer. Results: go-pyresolver#119.
 func pendingSeeds() int64 {
-	if raceEnabled {
-		return 2000
+	if os.Getenv("GPR_FULL_CORPUS") != "" {
+		return 20000
 	}
-	return 20000
+	return 2000
 }
 
 // Random universes, solved with every record at hand and with a random share of
