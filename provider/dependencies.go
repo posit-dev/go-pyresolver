@@ -3,6 +3,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -205,6 +206,11 @@ func (p *Provider) projectDependencies(pkg Package, v version.Version) ([]depend
 	if reason != "" {
 		return nil, reason, nil
 	}
+	// The record is in hand now, so a neighbour read that would have waited for
+	// it is asked again next time.
+	if key := (nbrKey{pkg, v.String()}); p.nbrs[key].wouldWait {
+		delete(p.nbrs, key)
+	}
 
 	deps, reason, err := p.dependenciesFrom(pkg, v, meta)
 	if err != nil || reason != "" {
@@ -229,7 +235,15 @@ func (p *Provider) projectDependencies(pkg Package, v version.Version) ([]depend
 // memoization, so asking twice can mean decoding twice, and per-candidate is
 // exactly the path that cannot afford it.
 func (p *Provider) metadata(pkg Package, v version.Version) (index.PackageMetadata, string, UnusableKind, error) {
-	meta, err := p.index.Metadata(p.ctx, pkg.Name, v)
+	return p.metadataCtx(p.ctx, pkg, v)
+}
+
+// metadataCtx is metadata with the caller's ctx, so a neighbour read can mark it
+// index.WithNoWait.
+func (p *Provider) metadataCtx(
+	ctx context.Context, pkg Package, v version.Version,
+) (index.PackageMetadata, string, UnusableKind, error) {
+	meta, err := p.index.Metadata(ctx, pkg.Name, v)
 	if err != nil {
 		switch {
 		case errors.Is(err, index.ErrMetadataUnavailable):
