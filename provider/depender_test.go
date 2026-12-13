@@ -257,7 +257,11 @@ func randomRequirement(r *rand.Rand, prev string) string {
 	return pool[r.Intn(len(pool))]
 }
 
-func randomVersions(r *rand.Rand) []string {
+func randomVersions(r *rand.Rand) []string { return genVersions(r, true) }
+
+// genVersions draws 5 to 16 versions. With local false, a +local version is
+// replaced by a three-part release; the draws for local true are unchanged.
+func genVersions(r *rand.Rand, local bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	for range 5 + r.Intn(12) {
@@ -271,7 +275,11 @@ func randomVersions(r *rand.Rand) []string {
 		case 2:
 			v = fmt.Sprintf("%d.0.post1", major)
 		case 3:
-			v = fmt.Sprintf("%d.0+loc%d", major, 1+r.Intn(2))
+			if local {
+				v = fmt.Sprintf("%d.0+loc%d", major, 1+r.Intn(2))
+			} else {
+				v = fmt.Sprintf("%d.%d.%d", major, r.Intn(3), 1+r.Intn(2))
+			}
 		default:
 			v = fmt.Sprintf("%d.%d", major, r.Intn(3))
 		}
@@ -356,12 +364,14 @@ func TestDependerRunsAreSound(t *testing.T) {
 
 // ---- same pins with runs on and off ----
 
-func randomSolveIndex(r *rand.Rand) (*index.MockIndex, []string) {
+func randomSolveIndex(r *rand.Rand) (*index.MockIndex, []string) { return genSolveIndex(r, true) }
+
+func genSolveIndex(r *rand.Rand, local bool) (*index.MockIndex, []string) {
 	idx := index.NewMockIndex("test")
 	names := []string{"p0", "p1", "p2", "p3", "p4"}
 	specs := []string{"", ">=1", "<3", ">=2", ">=1,<4", "<2", "==2.*", ">=3"}
 	for i, n := range names {
-		vs := randomVersions(r)
+		vs := genVersions(r, local)
 		prev := ""
 		for _, v := range vs {
 			var reqs []string
