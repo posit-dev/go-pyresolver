@@ -15,6 +15,9 @@ served it.
 
 ### Added
 
+- `Options.ClashSpareRequested` (default off): with `ClashThreshold` positive, the requested
+  packages and the interpreter stay out of the clash order, so one is not walked down to let
+  a package that clashed with it go first. Sets the go-pubgrub field of the same name.
 - `Options.ClashDeferInvolved`: passes go-pubgrub's `ClashDeferInvolved` through (opt-in; needs `ClashThreshold`).
 - `index.WithNoWait`, `index.NoWait` and `index.ErrWouldWait`: a `Metadata` call marked no-wait answers only from what the index already holds. An index that waits on a remote service should honor it.
 
