@@ -140,7 +140,8 @@ type Options struct {
 	// set the go-pubgrub Solver field of the same name. See go-pubgrub for what each
 	// one does. ClashDeferInvolved and ClashSpareRequested only have an effect with a
 	// positive ClashThreshold. ClashSpareRequested keeps the requested packages (and
-	// the interpreter) out of the clash order.
+	// the interpreter) out of the clash order; with ExtraEdgeOnly, a requested
+	// foo[bar] spares only the extra node, not base foo.
 	MergeDependencies   bool
 	RunningSatisfier    bool
 	StoredKeys          bool

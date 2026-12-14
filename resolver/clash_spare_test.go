@@ -34,7 +34,7 @@ func clashPins(t *testing.T, spare bool) map[string]string {
 }
 
 // Deferring the requested sympy walks it down so torch can rise. Sparing it
-// keeps the answer the solver gives with the clash order off.
+// keeps sympy at its newest and torch gives way.
 func TestClashSpareRequestedKeepsRequestedSympy(t *testing.T) {
 	if got := clashPins(t, false); got["sympy"] != "1.13.1" || got["torch"] != "2.6.0" {
 		t.Errorf("without the setting: %v, want sympy 1.13.1 and torch 2.6.0", got)
