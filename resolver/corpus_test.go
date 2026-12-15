@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -226,7 +228,10 @@ func BenchmarkCorpusWarm(b *testing.B) {
 	for _, set := range []string{"jupyter", "apache-airflow", "homeassistant"} {
 		b.Run(set, func(b *testing.B) {
 			fx := readCorpusFixture(b, set)
-			idx := newEcosystemReplay(b, set, fx.ecosystemFixture)
+			idx := &warmVersions{
+				ecosystemReplay: newEcosystemReplay(b, set, fx.ecosystemFixture),
+				cache:           map[index.PackageName][]version.Version{},
+			}
 			opts, err := corpusOptions()
 			if err != nil {
 				b.Fatal(err)
@@ -243,4 +248,29 @@ func BenchmarkCorpusWarm(b *testing.B) {
 			}
 		})
 	}
+}
+
+// warmVersions caches the parsed version list per package, as RSFIndex does.
+// MockIndex re-parses every version string on each call, which no warm
+// production index does, so it would bury the solver in the profile.
+type warmVersions struct {
+	*ecosystemReplay
+	mu    sync.Mutex
+	cache map[index.PackageName][]version.Version
+}
+
+func (w *warmVersions) Versions(ctx context.Context, pkg index.PackageName) ([]version.Version, error) {
+	w.mu.Lock()
+	vs, ok := w.cache[pkg]
+	w.mu.Unlock()
+	if !ok {
+		var err error
+		if vs, err = w.ecosystemReplay.Versions(ctx, pkg); err != nil {
+			return nil, err
+		}
+		w.mu.Lock()
+		w.cache[pkg] = vs
+		w.mu.Unlock()
+	}
+	return slices.Clone(vs), nil
 }
