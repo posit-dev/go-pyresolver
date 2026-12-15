@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+package resolver_test
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync/atomic"
+	"testing"
+
+	"github.com/posit-dev/go-pubgrub/solver"
+	"github.com/posit-dev/go-pyresolver/index"
+	"github.com/posit-dev/go-pyresolver/pep440set"
+	"github.com/posit-dev/go-pyresolver/provider"
+	"github.com/posit-dev/go-pyresolver/resolver"
+	"github.com/posit-dev/go-python-packaging/version"
+)
+
+// TestCorpus solves realistic requirement sets over frozen PyPI metadata and
+// checks the pins and three work budgets. testdata/corpus/README.md says how
+// the fixtures were recorded. It runs offline.
+
+const corpusDir = "testdata/corpus"
+
+// corpusExcludeNewer is the one cutoff of the whole corpus. It is after
+// python-dateutil 4.0.0 (2026-11-01), which the #23391 boto3 walk-down needs.
+const corpusExcludeNewer = "2026-12-01T00:00:00Z"
+
+// corpusPython is the interpreter every set resolves for (Home Assistant
+// needs 3.13).
+const corpusPython = "3.13.5"
+
+// corpusFixture is an ecosystemFixture plus the cutoff it was recorded under.
+type corpusFixture struct {
+	ExcludeNewer string `json:"exclude_newer"`
+	ecosystemFixture
+}
+
+// corpusBudget caps the work one solve may do.
+type corpusBudget struct {
+	Fetches    int // index Versions + Metadata calls
+	Decisions  int // solver.Stats.Decisions, summed over every solve of the call
+	Backtracks int // solver.Stats.Backtracks, same
+}
+
+// corpusSets lists every directory under testdata/corpus. Each budget is
+// measured + max(1, ceil(measured/10)): the solve is deterministic offline, so
+// the headroom is only there for harmless solver changes.
+var corpusSets = []struct {
+	name   string
+	budget corpusBudget
+}{
+	{"apache-airflow", corpusBudget{Fetches: 475, Decisions: 157, Backtracks: 1}},
+	{"boto3", corpusBudget{Fetches: 24, Decisions: 10, Backtracks: 1}},
+	{"boto3-urllib3", corpusBudget{Fetches: 24, Decisions: 10, Backtracks: 1}},
+	{"homeassistant", corpusBudget{Fetches: 2587, Decisions: 395, Backtracks: 5}},
+	{"jupyter", corpusBudget{Fetches: 332, Decisions: 110, Backtracks: 1}},
+	{"numpy-numba", corpusBudget{Fetches: 11, Decisions: 6, Backtracks: 1}},
+	{"pandas-boto3", corpusBudget{Fetches: 9895, Decisions: 54, Backtracks: 14}},
+	{"s3fs-anndata", corpusBudget{Fetches: 150, Decisions: 51, Backtracks: 1}},
+	{"starlette-fastapi", corpusBudget{Fetches: 37, Decisions: 15, Backtracks: 1}},
+	{"transformers-torch", corpusBudget{Fetches: 224, Decisions: 80, Backtracks: 1}},
+}
+
+// corpusCounter counts the fetches of a replay. It embeds the replay so
+// WheelTagsComplete and YanksCaptured still reach the resolver.
+type corpusCounter struct {
+	*ecosystemReplay
+	versions, metadata atomic.Int64
+}
+
+func (c *corpusCounter) Versions(ctx context.Context, pkg index.PackageName) ([]version.Version, error) {
+	c.versions.Add(1)
+	return c.ecosystemReplay.Versions(ctx, pkg)
+}
+
+func (c *corpusCounter) Metadata(
+	ctx context.Context, pkg index.PackageName, ver version.Version,
+) (index.PackageMetadata, error) {
+	c.metadata.Add(1)
+	return c.ecosystemReplay.Metadata(ctx, pkg, ver)
+}
+
+// corpusOptions are the options both the recorder and the replay solve with.
+func corpusOptions() (resolver.Options, error) {
+	py := pythonSpec{full: corpusPython, major: 3, minor: 13}
+	target, err := buildTarget(py, nil)
+	if err != nil {
+		return resolver.Options{}, err
+	}
+	env, err := buildEnvironment(target, py)
+	if err != nil {
+		return resolver.Options{}, err
+	}
+	filter, err := wheelTagFilter(target, "cp313 on linux/x86_64")
+	if err != nil {
+		return resolver.Options{}, err
+	}
+	return resolver.Options{
+		Environment:   env,
+		PythonVersion: version.MustParse(py.full),
+		WheelTags:     filter,
+	}, nil
+}
+
+func readCorpusFixture(t *testing.T, set string) corpusFixture {
+	t.Helper()
+	f, err := os.Open(filepath.Join(corpusDir, set, "fixture.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatalf("%s: fixture.json.gz: %v", set, err)
+	}
+	var fx corpusFixture
+	if err := json.NewDecoder(zr).Decode(&fx); err != nil {
+		t.Fatalf("%s: fixture.json.gz: %v", set, err)
+	}
+	return fx
+}
+
+// corpusMeasure is what one solve of a set cost.
+type corpusMeasure struct {
+	corpusBudget
+	pins map[string]string
+}
+
+func solveCorpus(t *testing.T, set string) corpusMeasure {
+	t.Helper()
+	fx := readCorpusFixture(t, set)
+	if fx.ExcludeNewer != corpusExcludeNewer {
+		t.Fatalf("%s: fixture cutoff %q, corpus cutoff %q", set, fx.ExcludeNewer, corpusExcludeNewer)
+	}
+	idx := &corpusCounter{ecosystemReplay: newEcosystemReplay(t, set, fx.ecosystemFixture)}
+
+	var solvers []*solver.Solver[provider.Package, pep440set.Set]
+	defer resolver.OnSolver(func(s *solver.Solver[provider.Package, pep440set.Set]) {
+		solvers = append(solvers, s)
+	})()
+
+	opts, err := corpusOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := mustRequirements(t, readLines(t, filepath.Join(corpusDir, set, "requirements.in"))...)
+	res, err := resolver.Resolve(context.Background(), roots, idx, opts)
+	if err != nil {
+		for _, m := range idx.missed() {
+			t.Errorf("fixture lacks %s, re-record (see testdata/corpus/README.md)", m)
+		}
+		t.Fatalf("%s: Resolve failed: %v", set, err)
+	}
+	for _, m := range idx.missed() {
+		t.Errorf("fixture lacks %s, re-record (see testdata/corpus/README.md)", m)
+	}
+
+	m := corpusMeasure{pins: pins(t, res)}
+	m.Fetches = int(idx.versions.Load() + idx.metadata.Load())
+	for _, s := range solvers {
+		m.Decisions += s.Stats.Decisions
+		m.Backtracks += s.Stats.Backtracks
+	}
+	return m
+}
+
+func TestCorpus(t *testing.T) {
+	// A directory nobody listed would go untested.
+	entries, err := os.ReadDir(corpusDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk, listed []string
+	for _, e := range entries {
+		if e.IsDir() {
+			onDisk = append(onDisk, e.Name())
+		}
+	}
+	for _, s := range corpusSets {
+		listed = append(listed, s.name)
+	}
+	sort.Strings(listed)
+	if fmt.Sprint(onDisk) != fmt.Sprint(listed) {
+		t.Fatalf("testdata/corpus holds sets %v, but corpusSets is %v", onDisk, listed)
+	}
+
+	for _, set := range corpusSets {
+		t.Run(set.name, func(t *testing.T) {
+			golden := ecosystemGolden(t, filepath.Join(corpusDir, set.name, "golden.txt"))
+			if len(golden) == 0 {
+				t.Fatal("golden.txt has no pins, so nothing would be compared")
+			}
+			got := solveCorpus(t, set.name)
+			t.Logf("%s: fetches=%d decisions=%d backtracks=%d, %d pins",
+				set.name, got.Fetches, got.Decisions, got.Backtracks, len(got.pins))
+
+			for pkg, pair := range ecosystemDiff(got.pins, golden) {
+				t.Errorf("%s: pinned %q, golden %q", pkg, pair[0], pair[1])
+			}
+			for _, b := range []struct {
+				counter       string
+				measured, cap int
+			}{
+				{"fetches", got.Fetches, set.budget.Fetches},
+				{"decisions", got.Decisions, set.budget.Decisions},
+				{"backtracks", got.Backtracks, set.budget.Backtracks},
+			} {
+				if b.measured > b.cap {
+					t.Errorf("set %s is over its %s budget: measured %d, budget %d",
+						set.name, b.counter, b.measured, b.cap)
+				}
+			}
+		})
+	}
+}
