@@ -22,6 +22,10 @@ served it.
 - `Options.ClashDeferInvolved`: passes go-pubgrub's `ClashDeferInvolved` through (opt-in; needs `ClashThreshold`).
 - `index.WithNoWait`, `index.NoWait` and `index.ErrWouldWait`: a `Metadata` call marked no-wait answers only from what the index already holds. An index that waits on a remote service should honor it.
 
+### Changed
+
+- `pep440set` builds each set with one allocation instead of two, cutting allocations 2-5% on warm solves (25% bytes on a backtracking solve).
+
 ### Fixed
 
 - Depender runs no longer wait on a remote index: neighbour versions are read with `index.WithNoWait`, and a record that would need a wait ends the run. A solve waited about 200 s on 30 old versions it never picked. Rarely, the pins then depend on which records the index holds; every answer is still a valid resolution.
