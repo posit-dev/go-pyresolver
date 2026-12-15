@@ -1,7 +1,8 @@
 # Benchmarks vs main (rstudio/package-manager#23650). Not a required check.
 #
-# Runs the offline benchmarks on the PR head and on the merge-base, one after
-# the other on one runner, then:
+# Baseline is the merge-base with main, not main's tip, so only the PR's own
+# change is measured. Runs the offline benchmarks on the PR head and on the
+# baseline, one after the other on one runner, then:
 #   - gates on deterministic metrics (internal/benchgate): idxcalls, versions,
 #     metadata, candvers, idxerrs must not rise; allocs/op may rise 2%, B/op 3%
 #     (the measured run-to-run spread at count=10 was 0.23% and 0.87%);
@@ -44,7 +45,7 @@ jobs:
         run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
       - name: Gate tests
         run: go test ./internal/benchgate
-      - name: Check out main
+      - name: Check out the merge-base with main
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
