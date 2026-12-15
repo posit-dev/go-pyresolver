@@ -29,8 +29,10 @@ type uvDifference struct {
 // dateutil<3. go-pyresolver keeps dateutil 4.0.0 and walks boto3 down to
 // 0.0.21 (botocore==1.0.0b3); uv backs dateutil out to 2.9.0.post0 and keeps
 // boto3 1.44.15. go-pyresolver is the worse answer. Rows are one per package.
+// The 2026-12-08 ledger entry "an unpinned root with a new major is decided
+// first and never re-decided" (#23391) explains the cause.
 const pandasBotoReason = "go-pyresolver keeps python-dateutil 4.0.0 and walks boto3 down to 0.0.21; uv backs dateutil out to 2.9.0.post0 and keeps boto3 1.44.15"
-const pandasBotoLedger = "2026-12-08: an unpinned root with a new major is decided first and never re-decided; PPM walks the sibling root to 0.x (#23391)"
+const pandasBotoLedger = "2026-12-15: corpus parity with uv 0.9.25, 10 frozen sets: 9 identical, pandas-boto3 differs (uv-parity)"
 
 var uvDifferences = []uvDifference{
 	{"pandas-boto3", "boto3", "0.0.21", "1.44.15", "worse", pandasBotoReason, pandasBotoLedger},
