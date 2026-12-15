@@ -37,14 +37,24 @@ const (
 
 // bound is a position in the version order. inf is -1, 0 or +1.
 //
+// v and key are shared pointers, so a bound is 24 bytes and a span 48. v used
+// to be a 392-byte version.Version held by value, which made every retained
+// set term hundreds of bytes per bound (rstudio/package-manager#23029). A
+// bound from newBound points v into key: one allocation for both. v is nil
+// when inf != 0.
+//
 // key is the part of the position that depends on v alone, derived once when
 // the bound is built. See posKey: deriving it per comparison instead is what
 // made a failing resolution allocate tens of gigabytes
 // (rstudio/package-manager#19713).
+//
+// The leading [0]func() makes bound (and so span) not comparable: == would
+// compare pointers, not versions. Compare with cmpBound.
 type bound struct {
+	_    [0]func()
 	inf  int8
-	v    version.Version
 	edge edge
+	v    *version.Version
 	key  *posKey
 }
 
@@ -61,6 +71,9 @@ type bound struct {
 // concurrently: peak heap stayed under 120 MB, so what the churn bought was
 // garbage collection. The cost is latency, not footprint.
 type posKey struct {
+	// v is the version the key was derived from. A bound built by newBound
+	// points at it, so the version is stored once however many bounds share it.
+	v version.Version
 	// rel is v's release group: its epoch and its trailing-zero-stripped
 	// release segments, ignoring the pre/post/dev/local suffix. gpp derives it
 	// from the parsed fields, so unlike the rest of this struct it costs no
@@ -71,13 +84,13 @@ type posKey struct {
 	// which leaves the public comparison out entirely, exactly as it was when
 	// the parse happened inline.
 	public string
-	pub    version.Version
+	pub    *version.Version
 	pubOK  bool
 }
 
 // newPosKey derives the key for v.
 func newPosKey(v version.Version) *posKey {
-	k := &posKey{rel: v.ReleaseKey(), public: v.Public()}
+	k := &posKey{v: v, rel: v.ReleaseKey(), public: v.Public()}
 	if k.public == "" {
 		// An uninitialized Version. Parsing its (empty) public spelling failed
 		// when cmpBound did it inline, so it stays out of the comparison.
@@ -86,11 +99,11 @@ func newPosKey(v version.Version) *posKey {
 	if v.Local() == "" {
 		// Public is v's whole spelling, so v already IS its public version and
 		// re-parsing it would only rebuild the same fields.
-		k.pub, k.pubOK = v, true
+		k.pub, k.pubOK = &k.v, true
 		return k
 	}
 	if pub, err := version.Parse(k.public); err == nil {
-		k.pub, k.pubOK = pub, true
+		k.pub, k.pubOK = &pub, true
 	}
 	return k
 }
@@ -102,12 +115,13 @@ func (b bound) pos() *posKey {
 	if b.key != nil {
 		return b.key
 	}
-	return newPosKey(b.v)
+	return newPosKey(*b.v)
 }
 
 // newBound is the constructor every bound with a version goes through.
 func newBound(v version.Version, e edge) bound {
-	return bound{v: v, edge: e, key: newPosKey(v)}
+	k := newPosKey(v)
+	return bound{v: &k.v, edge: e, key: k}
 }
 
 // withEdge is b's version at a different edge. The key depends on the version
@@ -215,7 +229,7 @@ func cmpBound(a, b bound) int {
 	// one version all share its public spelling, and Version.Compare's own fast
 	// path renders both sides to a string before it can say so.
 	if ak.public != bk.public && ak.pubOK && bk.pubOK {
-		if c := ak.pub.Compare(bk.pub); c != 0 {
+		if c := ak.pub.Compare(*bk.pub); c != 0 {
 			return c
 		}
 	}

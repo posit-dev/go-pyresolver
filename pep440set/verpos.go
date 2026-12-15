@@ -106,7 +106,7 @@ func cmpVerBound(p *verPos, b bound) int {
 	// Both inside the group; see cmpBound for the ladder this mirrors.
 	p.ensurePub()
 	if p.public != bk.public && p.pubOK && bk.pubOK {
-		if c := p.pub.Compare(bk.pub); c != 0 {
+		if c := p.pub.Compare(*bk.pub); c != 0 {
 			return c
 		}
 	}

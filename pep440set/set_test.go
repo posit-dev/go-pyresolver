@@ -62,7 +62,7 @@ func TestAllAndEmpty(t *testing.T) {
 func sampleSets(t *testing.T) []Set {
 	t.Helper()
 	at := func(s string) bound { return atBound(mustV(t, s)) }
-	rel := func(s string, e edge) bound { return bound{v: mustV(t, s), edge: e} }
+	rel := func(s string, e edge) bound { return bound{v: ptr(mustV(t, s)), edge: e} }
 
 	return []Set{
 		Empty(),

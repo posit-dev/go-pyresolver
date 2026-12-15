@@ -15,10 +15,9 @@ type Set struct{ spans []span }
 // appendSpan appends sp to out, allocating out with capacity n on the first
 // append and never before it.
 //
-// ⚠️ THE POINT IS THE ALLOCATION THAT DOES NOT HAPPEN. A span is two bounds and
-// a bound carries a version.Version, so a span is hundreds of bytes; sizing a
+// ⚠️ THE POINT IS THE ALLOCATION THAT DOES NOT HAPPEN. Sizing a
 // span slice up front is worth doing, but doing it before the loop that would
-// fill it spends kilobytes on every operation whose result is empty. Empty
+// fill it spends an allocation on every operation whose result is empty. Empty
 // results are not exotic here: Difference(a, b) is a.Intersect(b.Complement()),
 // and All().Complement() -- the canonical route to Empty -- has no gaps to
 // return at all.
@@ -33,8 +32,7 @@ func appendSpan(out []span, n int, sp span) []span {
 // Intersect and Complement build canonical results directly (and may return an
 // operand, sharing its spans). Equal must hold across representations.
 //
-// It copies spans into one fresh array, sized once (a span is hundreds of
-// bytes), because canonicalizing in place would write through the caller's
+// It copies spans into one fresh array, sized once, because canonicalizing in place would write through the caller's
 // slice. Callers that own their slice use canonicalize directly.
 func newSet(spans ...span) Set {
 	switch len(spans) {

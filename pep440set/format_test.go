@@ -170,7 +170,7 @@ func edgeAnchorSets(t *testing.T) map[string]Set {
 			t.Fatalf("parse anchor %q: %v", a, err)
 		}
 		for name, e := range edges {
-			b := bound{v: av, edge: e}
+			b := bound{v: ptr(av), edge: e}
 			out["["+name+"("+a+"), +inf)"] = newSet(span{b, posInf()})
 			out["(-inf, "+name+"("+a+"))"] = newSet(span{negInf(), b})
 		}
