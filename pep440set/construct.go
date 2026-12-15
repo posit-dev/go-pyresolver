@@ -206,7 +206,7 @@ func fromSpecifiers(ss version.Specifiers, text string) (Set, error) {
 		out = out.Intersect(one)
 	}
 	if len(holes) > 0 {
-		out = out.Intersect(newSet(holes...).Complement())
+		out = out.Intersect(canonicalize(holes).Complement())
 	}
 	return out, nil
 }
