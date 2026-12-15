@@ -1,4 +1,4 @@
-# Benchmarks vs main (rstudio/package-manager#23650). Not a required check.
+# Benchmarks vs the merge-base with main (rstudio/package-manager#23650). Not a required check.
 #
 # Baseline is the merge-base with main, not main's tip, so only the PR's own
 # change is measured. Runs the offline benchmarks on the PR head and on the
@@ -55,7 +55,7 @@ jobs:
           git worktree add "${RUNNER_TEMP}/base" "${base}"
       # count=10 at 100ms: about 2.6 minutes per side locally. The count
       # metrics did not vary at all across 10 runs.
-      - name: Benchmarks on main, then on the PR
+      - name: Benchmarks on the baseline, then on the PR
         env:
           BENCH_FLAGS: -run ^$ -bench . -benchmem -count=10 -benchtime=100ms
         run: |
@@ -69,7 +69,7 @@ jobs:
         continue-on-error: true
         run: |
           {
-            echo '### Wall time, main vs PR (benchstat, not gated)'
+            echo '### Wall time, baseline vs PR (benchstat, not gated)'
             echo '```'
             "$(go env GOPATH)/bin/benchstat" "${RUNNER_TEMP}/main.txt" "${RUNNER_TEMP}/pr.txt"
             echo '```'
