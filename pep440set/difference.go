@@ -45,5 +45,5 @@ func (s Set) Difference(other Set) Set {
 			out = appendSpan(out, len(s.spans)+len(other.spans), span{cur, a.hi})
 		}
 	}
-	return newSet(out...)
+	return canonicalize(out)
 }

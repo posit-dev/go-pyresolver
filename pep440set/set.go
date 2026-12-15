@@ -2,7 +2,7 @@
 
 package pep440set
 
-import "sort"
+import "slices"
 
 // span is the half-open position interval [lo, hi).
 type span struct{ lo, hi bound }
@@ -32,30 +32,46 @@ func appendSpan(out []span, n int, sp span) []span {
 // newSet canonicalizes. Constructors and most operations return through it;
 // Intersect and Complement build canonical results directly (and may return an
 // operand, sharing its spans). Equal must hold across representations.
+//
+// It copies spans into one fresh array, sized once (a span is hundreds of
+// bytes), because canonicalizing in place would write through the caller's
+// slice. Callers that own their slice use canonicalize directly.
 func newSet(spans ...span) Set {
-	// Sized up front rather than grown. A span is two bounds and a bound
-	// carries a version.Version, so a span is hundreds of bytes wide and
-	// append's doubling copies all of it repeatedly; newSet is on the hot path
-	// of every set operation. The slice is a fresh array either way -- aliasing
-	// the caller's would let canonicalization write through it.
-	kept := make([]span, 0, len(spans))
-	for _, sp := range spans {
-		if cmpBound(sp.lo, sp.hi) < 0 {
-			kept = append(kept, sp)
+	switch len(spans) {
+	case 0:
+		return Set{}
+	case 1:
+		if cmpBound(spans[0].lo, spans[0].hi) < 0 {
+			return Set{spans: []span{spans[0]}}
 		}
+		return Set{}
+	}
+	return canonicalize(append(make([]span, 0, len(spans)), spans...))
+}
+
+// canonicalize drops empty spans, sorts, and fuses overlapping or adjacent
+// ones, all in place. The caller must own spans and not use it afterwards; the
+// result's array is spans' array.
+func canonicalize(spans []span) Set {
+	kept := spans[:0]
+	sorted := true
+	for _, sp := range spans {
+		if cmpBound(sp.lo, sp.hi) >= 0 {
+			continue
+		}
+		if n := len(kept); n > 0 && spanLess(sp, kept[n-1]) {
+			sorted = false
+		}
+		kept = append(kept, sp)
 	}
 	if len(kept) == 0 {
 		return Set{}
 	}
-	sort.SliceStable(kept, func(i, j int) bool {
-		if c := cmpBound(kept[i].lo, kept[j].lo); c != 0 {
-			return c < 0
-		}
-		return cmpBound(kept[i].hi, kept[j].hi) < 0
-	})
+	if !sorted {
+		slices.SortStableFunc(kept, spanCmp)
+	}
 
-	out := make([]span, 1, len(kept))
-	out[0] = kept[0]
+	out := kept[:1]
 	for _, sp := range kept[1:] {
 		last := &out[len(out)-1]
 		// Overlapping OR merely adjacent (lo == last.hi) must fuse: a gap of
@@ -71,6 +87,16 @@ func newSet(spans ...span) Set {
 	}
 	return Set{spans: out}
 }
+
+// spanCmp orders spans by lo, then hi.
+func spanCmp(a, b span) int {
+	if c := cmpBound(a.lo, b.lo); c != 0 {
+		return c
+	}
+	return cmpBound(a.hi, b.hi)
+}
+
+func spanLess(a, b span) bool { return spanCmp(a, b) < 0 }
 
 // All is every version.
 func All() Set { return Set{spans: []span{{negInf(), posInf()}}} }
@@ -139,7 +165,7 @@ func (s Set) Union(other Set) Set {
 	all := make([]span, 0, len(s.spans)+len(other.spans))
 	all = append(all, s.spans...)
 	all = append(all, other.spans...)
-	return newSet(all...)
+	return canonicalize(all)
 }
 
 // Intersect implements versionset.Set.
