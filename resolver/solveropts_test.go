@@ -17,6 +17,7 @@ type solverView struct {
 	merge, running, stored, stable, own bool
 	clash                               int
 	deferInvolved                       bool
+	spareRequested                      bool
 }
 
 // solverSeen resolves one trivial requirement and returns the go-pubgrub
@@ -28,6 +29,7 @@ func solverSeen(t *testing.T, mutate func(*resolver.Options)) solverView {
 		got = solverView{
 			s.MergeDependencies, s.RunningSatisfier, s.StoredKeys,
 			s.StableDiscovery, s.OwnOrder, s.ClashThreshold, s.ClashDeferInvolved,
+			s.ClashSpareRequested,
 		}
 	})
 	defer restore()
@@ -59,6 +61,7 @@ func TestSolverOptionsPassThrough(t *testing.T) {
 		{"OwnOrder", func(o *resolver.Options) { o.OwnOrder = true }, solverView{own: true}},
 		{"ClashThreshold", func(o *resolver.Options) { o.ClashThreshold = 7 }, solverView{clash: 7}},
 		{"ClashDeferInvolved", func(o *resolver.Options) { o.ClashDeferInvolved = true }, solverView{deferInvolved: true}},
+		{"ClashSpareRequested", func(o *resolver.Options) { o.ClashSpareRequested = true }, solverView{spareRequested: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
