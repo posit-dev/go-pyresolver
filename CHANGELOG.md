@@ -32,6 +32,7 @@ served it.
 ### Changed
 
 - Requires go-python-packaging v0.14.0, which needs Go 1.27.2 or later.
+- A `Bench` workflow compares each resolver PR's benchmarks with main. It fails on more allocations, bytes or index calls, and reports wall time without gating on it. Not a required check.
 
 ## [0.29.0] - 2026-11-21
 
