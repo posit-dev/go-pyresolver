@@ -22,6 +22,10 @@ served it.
 - `Options.ClashDeferInvolved`: passes go-pubgrub's `ClashDeferInvolved` through (opt-in; needs `ClashThreshold`).
 - `index.WithNoWait`, `index.NoWait` and `index.ErrWouldWait`: a `Metadata` call marked no-wait answers only from what the index already holds. An index that waits on a remote service should honor it.
 
+### Changed
+
+- `pep440set` builds each set with one allocation instead of two, cutting allocations 2-5% on warm solves (25% bytes on a backtracking solve).
+
 ### Fixed
 
 - With a wheel-tag filter, a solve parses each distinct wheel tag once instead of once per candidate check (#121). This only helps indexes that report complete wheel tags (`WheelTagsComplete`); PPM's PyPI snapshot reports tags for about 1.2% of packages, so it does not speed PPM's warm `/pypi/resolve` today.
@@ -33,6 +37,7 @@ served it.
 ### Changed
 
 - Requires go-python-packaging v0.14.0, which needs Go 1.27.2 or later.
+- A `Bench` workflow compares each resolver PR's benchmarks with its merge-base with main. It fails on more allocations, bytes or index calls, and reports wall time without gating on it. Not a required check.
 
 ## [0.29.0] - 2026-11-21
 
