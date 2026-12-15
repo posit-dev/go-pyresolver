@@ -465,3 +465,32 @@ func (o opaqueWrapper) Files(
 ) ([]index.DistFile, error) {
 	return o.inner.Files(ctx, pkg, ver)
 }
+
+// TestWheelTagVerdictIsNotReparsed asks Candidates about the same version over
+// and over, as the solver does, and caps the allocations of a repeat call. Parsing
+// the 40 tags again each time costs hundreds of allocations.
+func TestWheelTagVerdictIsNotReparsed(t *testing.T) {
+	var wheelTags []string
+	for i := 0; i < 40; i++ {
+		wheelTags = append(wheelTags, "cp27-cp27mu-manylinux1_x86_64")
+	}
+	wheelTags = append(wheelTags, "py3-none-any")
+	idx := tagIndex(t, wheelTags, false, true)
+
+	opts := testOptions(t)
+	opts.WheelTags = tagFilter(t)
+	p := provider.New(context.Background(), idx, opts)
+	pkg := provider.Project(index.NewPackageName("acme"))
+	allowed := atLeast(t, "1.0.0")
+	call := func() {
+		if _, found, _, err := p.Candidates(pkg, allowed); err != nil || !found {
+			t.Fatalf("Candidates: found=%v err=%v", found, err)
+		}
+	}
+	call()
+
+	const ceiling = 60
+	if got := testing.AllocsPerRun(20, call); got > ceiling {
+		t.Fatalf("a repeat Candidates call made %.0f allocations, ceiling %d: wheel tags are being parsed again", got, ceiling)
+	}
+}

@@ -108,11 +108,7 @@ func (p *Provider) rejectedForWheelTags(meta index.PackageMetadata) (reason stri
 	}
 
 	for _, raw := range meta.WheelTags {
-		parsed, err := tags.ParseTag(raw)
-		if err != nil {
-			continue
-		}
-		if p.opts.WheelTags.Matcher.IsCompatible(parsed) {
+		if p.tagCompatible(raw) {
 			return "", false
 		}
 	}
@@ -131,6 +127,20 @@ func (p *Provider) rejectedForWheelTags(meta index.PackageMetadata) (reason stri
 		"none of its wheels can run on %s (it publishes %s) and it has no source "+
 			"distribution to build from",
 		target, summarizeTags(meta.WheelTags)), true
+}
+
+// tagCompatible reports whether the target can run raw. An unreadable tag counts
+// as not compatible. The answer is cached: the matcher is fixed for a Provider.
+func (p *Provider) tagCompatible(raw string) bool {
+	if ok, seen := p.tagCompat[raw]; seen {
+		return ok
+	}
+	ok := false
+	if parsed, err := tags.ParseTag(raw); err == nil {
+		ok = p.opts.WheelTags.Matcher.IsCompatible(parsed)
+	}
+	p.tagCompat[raw] = ok
+	return ok
 }
 
 // summarizeTags renders a version's tags for a failure report, bounded.
