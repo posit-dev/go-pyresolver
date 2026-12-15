@@ -1,0 +1,81 @@
+# Benchmarks vs the merge-base with main (rstudio/package-manager#23650). Not a required check.
+#
+# Baseline is the merge-base with main, not main's tip, so only the PR's own
+# change is measured. Runs the offline benchmarks on the PR head and on the
+# baseline, one after the other on one runner, then:
+#   - gates on deterministic metrics (internal/benchgate): idxcalls, versions,
+#     metadata, candvers, idxerrs must not rise; allocs/op may rise 2%, B/op 3%
+#     (the measured run-to-run spread at count=10 was 0.23% and 0.87%;
+#     pep440set's B/op and allocs/op did not vary at all, 63s per side);
+#   - prints wall time (sec/op) with benchstat in the job summary. Never gates.
+# Needs no snapshot: the resolver benchmarks use index/testdata/pypi-trimmed.rsf.
+#
+# Locally: run the same `go test -bench` on both trees into base.txt and pr.txt,
+# then `go run ./internal/benchgate base.txt pr.txt`.
+name: Bench
+
+on:
+  pull_request:
+    paths:
+      - 'resolver/**'
+      - 'pep440set/**'
+      - 'candidate/**'
+      - 'provider/**'
+      - 'index/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/bench.yml'
+      - 'internal/benchgate/**'
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.2'
+      - name: Install benchstat
+        run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+      - name: Gate tests
+        run: go test ./internal/benchgate
+      - name: Check out the merge-base with main
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          base=$(git merge-base HEAD "origin/${BASE_REF}")
+          echo "merge-base: ${base}"
+          git worktree add "${RUNNER_TEMP}/base" "${base}"
+      # count=10 at 100ms: about 2.6 minutes per side locally. The count
+      # metrics did not vary at all across 10 runs.
+      - name: Benchmarks on the baseline, then on the PR
+        env:
+          BENCH_FLAGS: -run ^$ -bench . -benchmem -count=10 -benchtime=100ms
+        run: |
+          set -euo pipefail
+          pkgs="./resolver ./candidate ./provider ./index ./pep440set"
+          # shellcheck disable=SC2086
+          go test -C "${RUNNER_TEMP}/base" ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/base.txt"
+          # shellcheck disable=SC2086
+          go test ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/pr.txt"
+      - name: Wall time (not gated)
+        continue-on-error: true
+        run: |
+          {
+            echo '### Wall time, baseline vs PR (benchstat, not gated)'
+            echo '```'
+            "$(go env GOPATH)/bin/benchstat" "${RUNNER_TEMP}/base.txt" "${RUNNER_TEMP}/pr.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Gate
+        run: |
+          set -o pipefail
+          go run ./internal/benchgate "${RUNNER_TEMP}/base.txt" "${RUNNER_TEMP}/pr.txt" | tee -a "$GITHUB_STEP_SUMMARY"
