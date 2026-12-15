@@ -78,10 +78,11 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 
 	var peak atomic.Uint64
 	peak.Store(base.HeapAlloc)
-	stop, done := make(chan struct{}), make(chan struct{})
+	stop, done, ready := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		var ms runtime.MemStats
+		first := true
 		for {
 			select {
 			case <-stop:
@@ -95,9 +96,14 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 					break
 				}
 			}
+			if first {
+				first = false
+				close(ready)
+			}
 			time.Sleep(200 * time.Microsecond)
 		}
 	}()
+	<-ready // the sampler has taken at least one reading before the solve starts
 	start := time.Now()
 	_, err := resolver.Resolve(context.Background(), reqs, idx, opts)
 	wall := time.Since(start)
@@ -115,6 +121,9 @@ func TestDeclinedVersionsPeakHeapBudget(t *testing.T) {
 	}
 	small := measureDeclined(t, declinedN, true)
 	large := measureDeclined(t, declinedN*declinedMult, true)
+	if small.peakMB <= 0 {
+		t.Fatalf("N=%d: the sampler saw no heap growth, so the ratio is undefined", declinedN)
+	}
 	ratio := large.peakMB / small.peakMB
 	t.Logf("N=%d: peak %.1f MB, wall %v", declinedN, small.peakMB, small.wall)
 	t.Logf("N=%d: peak %.1f MB, wall %v (peak ratio %.1fx, wall ratio %.1fx)",
