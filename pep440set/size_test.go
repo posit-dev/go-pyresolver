@@ -44,16 +44,36 @@ func TestSetsEqualByValueAcrossPaths(t *testing.T) {
 		}
 		return set
 	}
-	for _, tc := range []struct{ a, b Set }{
+	// bs builds a one-span set from fresh parses, so it shares no pointer with
+	// any other set (FromSpecifiers memoizes by text and would share them).
+	bs := func(lo, hi string) Set {
+		return newSet(span{newBound(mustV(t, lo), edgeAt), newBound(mustV(t, hi), edgeAt)})
+	}
+	for _, tc := range []struct {
+		name         string
+		a, b         Set
+		distinctPtrs bool
+	}{
 		// Same set, built by different routes and so by different bound pointers.
-		{spec(">=1.0,<2.0"), spec(">=1.0").Intersect(spec("<2.0"))},
-		{spec(">=1.0,<2.0"), spec(">=1.0").Complement().Complement().Intersect(spec("<2.0"))},
-		{spec(">=1.0,<2.0"), spec(">=1.00,<2.0.0")},
-		{spec("==1.0+local"), spec("==1.0+local").Union(spec("==1.0+local"))},
-		{spec(">1.0,<=3.0"), spec(">1.0,<=3.0").Difference(spec("==9.0"))},
+		{"intersect", spec(">=1.0,<2.0"), spec(">=1.0").Intersect(spec("<2.0")), false},
+		{"complement twice", spec(">=1.0,<2.0"), spec(">=1.0").Complement().Complement().Intersect(spec("<2.0")), false},
+		{"spelling", spec(">=1.0,<2.0"), spec(">=1.00,<2.0.0"), false},
+		{"union local", spec("==1.0+local"), spec("==1.0+local").Union(spec("==1.0+local")), false},
+		{"difference", spec(">1.0,<=3.0"), spec(">1.0,<=3.0").Difference(spec("==9.0")), false},
+		// Fresh parses of spelling variants: the pointers cannot match.
+		{"fresh parses", bs("1.0", "2.0"), bs("1.0.0", "2.0.0"), true},
+		{"fresh local", bs("1.0+abc", "2.0"), bs("1.0.0+abc", "2.0.0"), true},
 	} {
+		if len(tc.a.spans) != 1 || len(tc.b.spans) != 1 {
+			t.Errorf("%s: %s and %s have %d and %d spans, want 1 each",
+				tc.name, tc.a, tc.b, len(tc.a.spans), len(tc.b.spans))
+			continue
+		}
+		if tc.distinctPtrs && tc.a.spans[0].lo.v == tc.b.spans[0].lo.v {
+			t.Errorf("%s: test needs distinct pointers", tc.name)
+		}
 		if !tc.a.Equal(tc.b) || !tc.b.Equal(tc.a) {
-			t.Errorf("%s and %s hold equal versions but are not Equal", tc.a, tc.b)
+			t.Errorf("%s: %s and %s hold equal versions but are not Equal", tc.name, tc.a, tc.b)
 		}
 	}
 

@@ -32,8 +32,9 @@ func appendSpan(out []span, n int, sp span) []span {
 // Intersect and Complement build canonical results directly (and may return an
 // operand, sharing its spans). Equal must hold across representations.
 //
-// It copies spans into one fresh array, sized once, because canonicalizing in place would write through the caller's
-// slice. Callers that own their slice use canonicalize directly.
+// It copies spans into one fresh array, sized once, because canonicalizing in
+// place would write through the caller's slice. Callers that own their slice
+// use canonicalize directly.
 func newSet(spans ...span) Set {
 	switch len(spans) {
 	case 0:

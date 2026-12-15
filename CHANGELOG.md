@@ -25,7 +25,7 @@ served it.
 ### Changed
 
 - `pep440set` builds each set with one allocation instead of two, cutting allocations 2-5% on warm solves (25% bytes on a backtracking solve).
-- `pep440set` bounds share their version by pointer, so a span is 48 bytes instead of 832. Peak heap on a 800-declined-version solve halves (23 MB to 12 MB).
+- `pep440set` bounds share their version by pointer, so a span is 48 bytes instead of 832. Peak heap on the 800-declined-version solve in the #125 budget test halves (23 MB to 12 MB).
 
 ### Fixed
 
