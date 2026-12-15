@@ -24,7 +24,7 @@ served it.
 
 ### Fixed
 
-- With a wheel-tag filter, a solve parses each distinct wheel tag once instead of once per candidate check (#121).
+- With a wheel-tag filter, a solve parses each distinct wheel tag once instead of once per candidate check (#121). This only helps indexes that report complete wheel tags (`WheelTagsComplete`); PPM's PyPI snapshot reports tags for about 1.2% of packages, so it does not speed PPM's warm `/pypi/resolve` today.
 - Depender runs no longer wait on a remote index: neighbour versions are read with `index.WithNoWait`, and a record that would need a wait ends the run. A solve waited about 200 s on 30 old versions it never picked. Rarely, the pins then depend on which records the index holds; every answer is still a valid resolution.
 - Version keys longer than 1024 bytes are now reported as unparseable instead of being parsed (#117, rstudio/package-manager#23491).
 - `pep440set.FromSpecifiers` builds a set with many `!=` specifiers in one pass instead of one intersection per specifier.
