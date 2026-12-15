@@ -103,7 +103,7 @@ type ecosystemReplay struct {
 	misses map[string]bool
 }
 
-func newEcosystemReplay(t *testing.T, project string, fx ecosystemFixture) *ecosystemReplay {
+func newEcosystemReplay(t testing.TB, project string, fx ecosystemFixture) *ecosystemReplay {
 	t.Helper()
 	mock := index.NewMockIndex("ecosystem-" + project).SetWheelTagsComplete(true).SetYanksCaptured(true)
 	r := &ecosystemReplay{MockIndex: mock, unusable: map[string]string{}, misses: map[string]bool{}}
@@ -180,7 +180,7 @@ func (r *ecosystemReplay) missed() []string {
 }
 
 // readLines returns the non-blank, non-comment lines of a file.
-func readLines(t *testing.T, path string) []string {
+func readLines(t testing.TB, path string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
