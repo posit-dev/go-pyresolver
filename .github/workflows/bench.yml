@@ -5,7 +5,8 @@
 # baseline, one after the other on one runner, then:
 #   - gates on deterministic metrics (internal/benchgate): idxcalls, versions,
 #     metadata, candvers, idxerrs must not rise; allocs/op may rise 2%, B/op 3%
-#     (the measured run-to-run spread at count=10 was 0.23% and 0.87%);
+#     (the measured run-to-run spread at count=10 was 0.23% and 0.87%;
+#     pep440set's B/op and allocs/op did not vary at all, 63s per side);
 #   - prints wall time (sec/op) with benchstat in the job summary. Never gates.
 # Needs no snapshot: the resolver benchmarks use index/testdata/pypi-trimmed.rsf.
 #
@@ -60,7 +61,7 @@ jobs:
           BENCH_FLAGS: -run ^$ -bench . -benchmem -count=10 -benchtime=100ms
         run: |
           set -euo pipefail
-          pkgs="./resolver ./candidate ./provider ./index"
+          pkgs="./resolver ./candidate ./provider ./index ./pep440set"
           # shellcheck disable=SC2086
           go test -C "${RUNNER_TEMP}/base" ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/base.txt"
           # shellcheck disable=SC2086

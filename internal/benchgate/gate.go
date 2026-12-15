@@ -27,9 +27,6 @@ type Tolerances struct {
 // benchmarks (count=10) was 0.87% for B/op and 0.23% for allocs/op.
 var DefaultTolerances = Tolerances{AllocsPct: 2, BytesPct: 3}
 
-// countEpsilon absorbs float printing, nothing more.
-const countEpsilon = 1e-9
-
 // gatedMetrics are the units the gate checks, in report order.
 var gatedMetrics = []string{
 	"allocs/op", "B/op",
@@ -46,7 +43,7 @@ func (t Tolerances) pct(metric string) float64 {
 	return 0
 }
 
-// Results maps benchmark name -> metric unit -> every sample, one per run.
+// Results maps "package benchmark" -> metric unit -> every sample, one per run.
 type Results map[string]map[string][]float64
 
 // procSuffix is the GOMAXPROCS suffix `go test` appends to a benchmark name.
@@ -58,8 +55,14 @@ func Parse(r io.Reader) (Results, error) {
 	res := Results{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1024*1024), 1024*1024)
+	pkg := ""
 	for sc.Scan() {
-		f := strings.Fields(sc.Text())
+		line := sc.Text()
+		if p, ok := strings.CutPrefix(line, "pkg:"); ok {
+			pkg = strings.TrimSpace(p)
+			continue
+		}
+		f := strings.Fields(line)
 		// name, iterations, then (value, unit) pairs.
 		if len(f) < 4 || !strings.HasPrefix(f[0], "Benchmark") {
 			continue
@@ -68,6 +71,9 @@ func Parse(r io.Reader) (Results, error) {
 			continue
 		}
 		name := procSuffix.ReplaceAllString(f[0], "")
+		if pkg != "" {
+			name = pkg + " " + name
+		}
 		for i := 2; i+1 < len(f); i += 2 {
 			v, err := strconv.ParseFloat(f[i], 64)
 			if err != nil {
@@ -105,6 +111,16 @@ func Compare(base, pr Results, tol Tolerances) ([]string, error) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
+		gated := 0
+		for _, metric := range gatedMetrics {
+			if _, ok := base[name][metric]; ok {
+				gated++
+			}
+		}
+		if gated == 0 {
+			fails = append(fails, fmt.Sprintf("%s: no gated metric on main (was -benchmem dropped?)", name))
+			continue
+		}
 		prm, ok := pr[name]
 		if !ok {
 			fails = append(fails, fmt.Sprintf("%s: present on main, missing on the PR", name))
@@ -121,7 +137,7 @@ func Compare(base, pr Results, tol Tolerances) ([]string, error) {
 				continue
 			}
 			b, p := median(bs), median(ps)
-			limit := b*(1+tol.pct(metric)/100) + countEpsilon
+			limit := b + b*tol.pct(metric)/100
 			if p > limit {
 				fails = append(fails, fmt.Sprintf("%s: %s rose %s -> %s (+%.2f%%, tolerance %.1f%%)",
 					name, metric, num(b), num(p), growth(b, p), tol.pct(metric)))

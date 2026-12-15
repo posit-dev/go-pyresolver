@@ -121,6 +121,36 @@ func TestEmptyMainIsAnError(t *testing.T) {
 	}
 }
 
+func TestBaselineWithoutGatedMetricsFails(t *testing.T) {
+	// -benchmem dropped on both sides: nothing would be checked.
+	out := "pkg: example\nBenchmarkX-16  100  5 ns/op\n"
+	wantFail(t, run(t, out, out), "BenchmarkX", "no gated metric")
+}
+
+func TestSameNameInTwoPackagesKeptApart(t *testing.T) {
+	base := "pkg: a\nBenchmarkX-4  1  1 ns/op  10 B/op  10 allocs/op\npkg: b\nBenchmarkX-4  1  1 ns/op  10 B/op  10 allocs/op\n"
+	pr := "pkg: a\nBenchmarkX-4  1  1 ns/op  10 B/op  10 allocs/op\npkg: b\nBenchmarkX-4  1  1 ns/op  10 B/op  99 allocs/op\n"
+	f := run(t, base, pr)
+	wantFail(t, f, "b BenchmarkX", "allocs/op")
+	if strings.Contains(strings.Join(f, "\n"), "a BenchmarkX") {
+		t.Errorf("package a did not regress: %v", f)
+	}
+}
+
+// The limit is inclusive: exactly at the limit passes, one step above fails.
+func TestBoundaryIsInclusive(t *testing.T) {
+	line := func(allocs, bytes, idx string) string {
+		return "pkg: p\nBenchmarkX-4  1  1 ns/op  " + idx + " idxcalls/op  " + bytes + " B/op  " + allocs + " allocs/op\n"
+	}
+	base := line("100", "1000", "4")
+	if f := run(t, base, line("102", "1030", "4")); len(f) != 0 {
+		t.Fatalf("exactly at the limit (2%% allocs, 3%% B/op, 0%% count) must pass: %v", f)
+	}
+	wantFail(t, run(t, base, line("103", "1000", "4")), "allocs/op")
+	wantFail(t, run(t, base, line("100", "1031", "4")), "B/op")
+	wantFail(t, run(t, base, line("100", "1000", "4.001")), "idxcalls/op")
+}
+
 func TestProcSuffixIgnored(t *testing.T) {
 	pr := strings.ReplaceAll(mainOut, "-16 ", "-4 ")
 	if f := run(t, mainOut, pr); len(f) != 0 {
