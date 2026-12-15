@@ -9,8 +9,8 @@
 #   - prints wall time (sec/op) with benchstat in the job summary. Never gates.
 # Needs no snapshot: the resolver benchmarks use index/testdata/pypi-trimmed.rsf.
 #
-# Locally: run the same `go test -bench` on both trees into main.txt and pr.txt,
-# then `go run ./internal/benchgate main.txt pr.txt`.
+# Locally: run the same `go test -bench` on both trees into base.txt and pr.txt,
+# then `go run ./internal/benchgate base.txt pr.txt`.
 name: Bench
 
 on:
@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           pkgs="./resolver ./candidate ./provider ./index"
           # shellcheck disable=SC2086
-          go test -C "${RUNNER_TEMP}/base" ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/main.txt"
+          go test -C "${RUNNER_TEMP}/base" ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/base.txt"
           # shellcheck disable=SC2086
           go test ${pkgs} ${BENCH_FLAGS} | tee "${RUNNER_TEMP}/pr.txt"
       - name: Wall time (not gated)
@@ -71,10 +71,10 @@ jobs:
           {
             echo '### Wall time, baseline vs PR (benchstat, not gated)'
             echo '```'
-            "$(go env GOPATH)/bin/benchstat" "${RUNNER_TEMP}/main.txt" "${RUNNER_TEMP}/pr.txt"
+            "$(go env GOPATH)/bin/benchstat" "${RUNNER_TEMP}/base.txt" "${RUNNER_TEMP}/pr.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Gate
         run: |
           set -o pipefail
-          go run ./internal/benchgate "${RUNNER_TEMP}/main.txt" "${RUNNER_TEMP}/pr.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          go run ./internal/benchgate "${RUNNER_TEMP}/base.txt" "${RUNNER_TEMP}/pr.txt" | tee -a "$GITHUB_STEP_SUMMARY"
