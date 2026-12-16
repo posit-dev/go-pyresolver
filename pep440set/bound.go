@@ -37,11 +37,8 @@ const (
 
 // bound is a position in the version order. inf is -1, 0 or +1.
 //
-// v and key are shared pointers, so a bound is 24 bytes and a span 48. v used
-// to be a 392-byte version.Version held by value, which made every retained
-// set term hundreds of bytes per bound (rstudio/package-manager#23029). A
-// bound from newBound points v into key: one allocation for both. v is nil
-// when inf != 0.
+// v and key are shared pointers, so a bound is 24 bytes and a span 48, not
+// 416 and 832 (rstudio/package-manager#23029). v is nil when inf != 0.
 //
 // key is the part of the position that depends on v alone, derived once when
 // the bound is built. See posKey: deriving it per comparison instead is what

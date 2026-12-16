@@ -14,7 +14,7 @@ func ptr[T any](x T) *T { return &x }
 
 // TestStructSizes keeps bound and span small: every retained set term holds
 // spans (rstudio/package-manager#23029). They were 416 and 832 bytes; now 24
-// and 48. The ceilings leave a pointer of headroom per bound.
+// and 48. The sizes are exact, so one extra field fails.
 func TestStructSizes(t *testing.T) {
 	t.Logf("version.Version = %d bytes", unsafe.Sizeof(version.Version{}))
 	t.Logf("posKey          = %d bytes", unsafe.Sizeof(posKey{}))
@@ -22,11 +22,11 @@ func TestStructSizes(t *testing.T) {
 	t.Logf("span            = %d bytes", unsafe.Sizeof(span{}))
 	t.Logf("Set             = %d bytes", unsafe.Sizeof(Set{}))
 
-	if got, max := unsafe.Sizeof(bound{}), uintptr(32); got > max {
-		t.Errorf("bound is %d bytes, ceiling %d: it must share its version by pointer", got, max)
+	if got, want := unsafe.Sizeof(bound{}), uintptr(24); got != want {
+		t.Errorf("bound is %d bytes, want %d: it must share its version by pointer", got, want)
 	}
-	if got, max := unsafe.Sizeof(span{}), uintptr(64); got > max {
-		t.Errorf("span is %d bytes, ceiling %d", got, max)
+	if got, want := unsafe.Sizeof(span{}), uintptr(48); got != want {
+		t.Errorf("span is %d bytes, want %d", got, want)
 	}
 }
 
