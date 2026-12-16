@@ -35,19 +35,19 @@ func ascendingPositions(t *testing.T) []orderEntry {
 	t.Helper()
 	v := func(s string) version.Version { return mustV(t, s) }
 	at := func(s string) orderEntry {
-		return orderEntry{"at(" + s + ")", bound{v: v(s), edge: edgeAt}}
+		return orderEntry{"at(" + s + ")", bound{v: ptr(v(s)), edge: edgeAt}}
 	}
 	below := func(s string) orderEntry {
-		return orderEntry{"belowRelease(" + s + ")", bound{v: v(s), edge: edgeBelowRelease}}
+		return orderEntry{"belowRelease(" + s + ")", bound{v: ptr(v(s)), edge: edgeBelowRelease}}
 	}
 	aboveExact := func(s string) orderEntry {
-		return orderEntry{"aboveExact(" + s + ")", bound{v: v(s), edge: edgeAboveExact}}
+		return orderEntry{"aboveExact(" + s + ")", bound{v: ptr(v(s)), edge: edgeAboveExact}}
 	}
 	aboveLocals := func(s string) orderEntry {
-		return orderEntry{"aboveLocals(" + s + ")", bound{v: v(s), edge: edgeAboveLocals}}
+		return orderEntry{"aboveLocals(" + s + ")", bound{v: ptr(v(s)), edge: edgeAboveLocals}}
 	}
 	aboveRelease := func(s string) orderEntry {
-		return orderEntry{"aboveRelease(" + s + ")", bound{v: v(s), edge: edgeAboveRelease}}
+		return orderEntry{"aboveRelease(" + s + ")", bound{v: ptr(v(s)), edge: edgeAboveRelease}}
 	}
 
 	return []orderEntry{
@@ -176,19 +176,19 @@ func TestBoundEqualPositions(t *testing.T) {
 		a, b bound
 	}{
 		{"at(1.0) == at(1.0.0)",
-			bound{v: v("1.0"), edge: edgeAt}, bound{v: v("1.0.0"), edge: edgeAt}},
+			bound{v: ptr(v("1.0")), edge: edgeAt}, bound{v: ptr(v("1.0.0")), edge: edgeAt}},
 		{"at(1.0) == at(1.0.0.0)",
-			bound{v: v("1.0"), edge: edgeAt}, bound{v: v("1.0.0.0"), edge: edgeAt}},
+			bound{v: ptr(v("1.0")), edge: edgeAt}, bound{v: ptr(v("1.0.0.0")), edge: edgeAt}},
 		{"at(1.0) == at(1.00)",
-			bound{v: v("1.0"), edge: edgeAt}, bound{v: v("1.00"), edge: edgeAt}},
+			bound{v: ptr(v("1.0")), edge: edgeAt}, bound{v: ptr(v("1.00")), edge: edgeAt}},
 		{"at(1) == at(1.0.0)",
-			bound{v: v("1"), edge: edgeAt}, bound{v: v("1.0.0"), edge: edgeAt}},
+			bound{v: ptr(v("1")), edge: edgeAt}, bound{v: ptr(v("1.0.0")), edge: edgeAt}},
 		{"at(1!1.0) == at(1!1.0.0)",
-			bound{v: v("1!1.0"), edge: edgeAt}, bound{v: v("1!1.0.0"), edge: edgeAt}},
+			bound{v: ptr(v("1!1.0")), edge: edgeAt}, bound{v: ptr(v("1!1.0.0")), edge: edgeAt}},
 		{"at(1!1.0) == at(01!1.0)",
-			bound{v: v("1!1.0"), edge: edgeAt}, bound{v: v("01!1.0"), edge: edgeAt}},
+			bound{v: ptr(v("1!1.0")), edge: edgeAt}, bound{v: ptr(v("01!1.0")), edge: edgeAt}},
 		{"at(0!1.0) == at(1.0)",
-			bound{v: v("0!1.0"), edge: edgeAt}, bound{v: v("1.0"), edge: edgeAt}},
+			bound{v: ptr(v("0!1.0")), edge: edgeAt}, bound{v: ptr(v("1.0")), edge: edgeAt}},
 		// ⚠️ THESE TWO ARE NOT ABOUT LEADING ZEROS, so do not read them as that
 		// guard. The group key comes from gpp's parsed release segments, which
 		// are math/big integers: "1.00000000000000000001" is the integer 1
@@ -198,27 +198,27 @@ func TestBoundEqualPositions(t *testing.T) {
 		// than truncating to an int or comparing rendered text. Leading-zero
 		// spellings are covered directly by TestLeadingZeroSpellings.
 		{"at(1.00000000000000000001) == at(1.1)",
-			bound{v: v("1.00000000000000000001"), edge: edgeAt},
-			bound{v: v("1.1"), edge: edgeAt}},
+			bound{v: ptr(v("1.00000000000000000001")), edge: edgeAt},
+			bound{v: ptr(v("1.1")), edge: edgeAt}},
 		{"at(1.099999999999999999990) == at(1.0099999999999999999990)",
-			bound{v: v("1.099999999999999999990"), edge: edgeAt},
-			bound{v: v("1.0099999999999999999990"), edge: edgeAt}},
+			bound{v: ptr(v("1.099999999999999999990")), edge: edgeAt},
+			bound{v: ptr(v("1.0099999999999999999990")), edge: edgeAt}},
 		// The release group is a property of (epoch, release) alone: every edge
 		// naming the group ignores the anchor's pre, post, dev and local parts.
 		{"belowRelease(1.0rc1) == belowRelease(1.0)",
-			bound{v: v("1.0rc1"), edge: edgeBelowRelease},
-			bound{v: v("1.0"), edge: edgeBelowRelease}},
+			bound{v: ptr(v("1.0rc1")), edge: edgeBelowRelease},
+			bound{v: ptr(v("1.0")), edge: edgeBelowRelease}},
 		{"aboveRelease(1.0.post9) == aboveRelease(1.0)",
-			bound{v: v("1.0.post9"), edge: edgeAboveRelease},
-			bound{v: v("1.0"), edge: edgeAboveRelease}},
+			bound{v: ptr(v("1.0.post9")), edge: edgeAboveRelease},
+			bound{v: ptr(v("1.0")), edge: edgeAboveRelease}},
 		// aboveLocals is a property of the PUBLIC version, so the anchor's own
 		// label does not move it.
 		{"aboveLocals(1.0+a) == aboveLocals(1.0)",
-			bound{v: v("1.0+a"), edge: edgeAboveLocals},
-			bound{v: v("1.0"), edge: edgeAboveLocals}},
+			bound{v: ptr(v("1.0+a")), edge: edgeAboveLocals},
+			bound{v: ptr(v("1.0")), edge: edgeAboveLocals}},
 		{"aboveLocals(1.0+a) == aboveLocals(1.0+b)",
-			bound{v: v("1.0+a"), edge: edgeAboveLocals},
-			bound{v: v("1.0+b"), edge: edgeAboveLocals}},
+			bound{v: ptr(v("1.0+a")), edge: edgeAboveLocals},
+			bound{v: ptr(v("1.0+b")), edge: edgeAboveLocals}},
 	}
 
 	for _, tc := range equal {
@@ -245,7 +245,7 @@ func TestBoundKeyAgreesWithLiteral(t *testing.T) {
 		if b.inf != 0 {
 			return b
 		}
-		return newBound(b.v, b.edge)
+		return newBound(*b.v, b.edge)
 	}
 
 	for i := range entries {

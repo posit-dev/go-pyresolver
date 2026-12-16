@@ -76,7 +76,7 @@ func (s Set) Singleton() (version.Version, bool) {
 	if cmpBound(sp.lo.withEdge(sp.hi.edge), sp.hi) != 0 {
 		return version.Version{}, false
 	}
-	return sp.lo.v, true
+	return *sp.lo.v, true
 }
 
 // ErrUnrepresentable reports a specifier with no version-set equivalent.

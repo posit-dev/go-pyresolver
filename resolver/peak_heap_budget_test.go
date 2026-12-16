@@ -31,8 +31,8 @@ const (
 	// Ceilings on peak heap above the post-GC baseline. Linear gives about 4x;
 	// quadratic about 16x.
 	declinedRatioCeiling = 8.0
-	// Absolute ceiling at N; see the PR for the value measured when it was set.
-	declinedAbsCeilingMB = 25.0
+	// Absolute ceiling at the larger N: about 12 MB with shared bounds, 23.5 MB by value.
+	declinedAbsCeilingMB = 18.0
 )
 
 // declinedIndex builds the declined-versions shape with n versions of app.
@@ -132,7 +132,7 @@ func TestDeclinedVersionsPeakHeapBudget(t *testing.T) {
 		t.Errorf("peak heap grew %.1fx for %dx the declined versions; linear is about %dx, quadratic about %dx",
 			ratio, declinedMult, declinedMult, declinedMult*declinedMult)
 	}
-	if small.peakMB >= declinedAbsCeilingMB {
-		t.Errorf("peak heap at N=%d is %.1f MB, ceiling %.0f MB", declinedN, small.peakMB, declinedAbsCeilingMB)
+	if large.peakMB >= declinedAbsCeilingMB {
+		t.Errorf("peak heap at N=%d is %.1f MB, ceiling %.0f MB", declinedN*declinedMult, large.peakMB, declinedAbsCeilingMB)
 	}
 }

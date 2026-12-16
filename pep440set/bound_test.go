@@ -28,23 +28,23 @@ func TestBoundOrdering(t *testing.T) {
 
 	ascending := []entry{
 		{"-inf", negInf()},
-		{"belowRelease(1.0)", bound{v: v("1.0"), edge: edgeBelowRelease}},
-		{"at(1.0.dev1)", bound{v: v("1.0.dev1"), edge: edgeAt}},
-		{"at(1.0a1)", bound{v: v("1.0a1"), edge: edgeAt}},
-		{"at(1.0rc1)", bound{v: v("1.0rc1"), edge: edgeAt}},
-		{"at(1.0)", bound{v: v("1.0"), edge: edgeAt}},
-		{"aboveExact(1.0)", bound{v: v("1.0"), edge: edgeAboveExact}},
-		{"at(1.0+aaa)", bound{v: v("1.0+aaa"), edge: edgeAt}},
-		{"aboveExact(1.0+aaa)", bound{v: v("1.0+aaa"), edge: edgeAboveExact}},
-		{"at(1.0+zzz)", bound{v: v("1.0+zzz"), edge: edgeAt}},
-		{"aboveExact(1.0+zzz)", bound{v: v("1.0+zzz"), edge: edgeAboveExact}},
-		{"aboveLocals(1.0)", bound{v: v("1.0"), edge: edgeAboveLocals}},
-		{"at(1.0.post0.dev0)", bound{v: v("1.0.post0.dev0"), edge: edgeAt}},
-		{"at(1.0.post1)", bound{v: v("1.0.post1"), edge: edgeAt}},
-		{"aboveRelease(1.0)", bound{v: v("1.0"), edge: edgeAboveRelease}},
-		{"belowRelease(1.0.1)", bound{v: v("1.0.1"), edge: edgeBelowRelease}},
-		{"at(1.0.1)", bound{v: v("1.0.1"), edge: edgeAt}},
-		{"belowRelease(1!0.1)", bound{v: v("1!0.1"), edge: edgeBelowRelease}},
+		{"belowRelease(1.0)", bound{v: ptr(v("1.0")), edge: edgeBelowRelease}},
+		{"at(1.0.dev1)", bound{v: ptr(v("1.0.dev1")), edge: edgeAt}},
+		{"at(1.0a1)", bound{v: ptr(v("1.0a1")), edge: edgeAt}},
+		{"at(1.0rc1)", bound{v: ptr(v("1.0rc1")), edge: edgeAt}},
+		{"at(1.0)", bound{v: ptr(v("1.0")), edge: edgeAt}},
+		{"aboveExact(1.0)", bound{v: ptr(v("1.0")), edge: edgeAboveExact}},
+		{"at(1.0+aaa)", bound{v: ptr(v("1.0+aaa")), edge: edgeAt}},
+		{"aboveExact(1.0+aaa)", bound{v: ptr(v("1.0+aaa")), edge: edgeAboveExact}},
+		{"at(1.0+zzz)", bound{v: ptr(v("1.0+zzz")), edge: edgeAt}},
+		{"aboveExact(1.0+zzz)", bound{v: ptr(v("1.0+zzz")), edge: edgeAboveExact}},
+		{"aboveLocals(1.0)", bound{v: ptr(v("1.0")), edge: edgeAboveLocals}},
+		{"at(1.0.post0.dev0)", bound{v: ptr(v("1.0.post0.dev0")), edge: edgeAt}},
+		{"at(1.0.post1)", bound{v: ptr(v("1.0.post1")), edge: edgeAt}},
+		{"aboveRelease(1.0)", bound{v: ptr(v("1.0")), edge: edgeAboveRelease}},
+		{"belowRelease(1.0.1)", bound{v: ptr(v("1.0.1")), edge: edgeBelowRelease}},
+		{"at(1.0.1)", bound{v: ptr(v("1.0.1")), edge: edgeAt}},
+		{"belowRelease(1!0.1)", bound{v: ptr(v("1!0.1")), edge: edgeBelowRelease}},
 		{"+inf", posInf()},
 	}
 
@@ -95,8 +95,8 @@ func TestBoundOrderingPastInt64(t *testing.T) {
 
 	for i := range ascending {
 		for j := range ascending {
-			a := bound{v: v(ascending[i]), edge: edgeAt}
-			b := bound{v: v(ascending[j]), edge: edgeAt}
+			a := bound{v: ptr(v(ascending[i])), edge: edgeAt}
+			b := bound{v: ptr(v(ascending[j])), edge: edgeAt}
 			want := 0
 			switch {
 			case i < j:
@@ -114,13 +114,13 @@ func TestBoundOrderingPastInt64(t *testing.T) {
 	// Leading zeros are not significant, at any width: the key compares digit
 	// runs by LENGTH first, so a padded segment would otherwise look larger.
 	if cmpBound(
-		bound{v: v("1.099999999999999999990"), edge: edgeAt},
-		bound{v: v("1.0099999999999999999990"), edge: edgeAt}) != 0 {
+		bound{v: ptr(v("1.099999999999999999990")), edge: edgeAt},
+		bound{v: ptr(v("1.0099999999999999999990")), edge: edgeAt}) != 0 {
 		t.Error("leading zeros must not change a release segment's value")
 	}
 	if cmpBound(
-		bound{v: v("1.00000000000000000001"), edge: edgeAt},
-		bound{v: v("1.1"), edge: edgeAt}) != 0 {
+		bound{v: ptr(v("1.00000000000000000001")), edge: edgeAt},
+		bound{v: ptr(v("1.1")), edge: edgeAt}) != 0 {
 		t.Error("a segment of leading zeros followed by 1 is the segment 1")
 	}
 }
@@ -148,8 +148,8 @@ func TestLeadingZeroSpellings(t *testing.T) {
 		{"7!1.0", "007!1.0"},
 	}
 	for _, p := range pairs {
-		a := bound{v: mustV(t, p[0]), edge: edgeAt}
-		b := bound{v: mustV(t, p[1]), edge: edgeAt}
+		a := bound{v: ptr(mustV(t, p[0])), edge: edgeAt}
+		b := bound{v: ptr(mustV(t, p[1])), edge: edgeAt}
 		if got := cmpBound(a, b); got != 0 {
 			t.Errorf("cmpBound(at(%s), at(%s)) = %d, want 0", p[0], p[1], got)
 		}
@@ -158,8 +158,8 @@ func TestLeadingZeroSpellings(t *testing.T) {
 	// ...and the spelling must not have flattened a real difference either:
 	// 1.007 is 1.7, NOT 1.70 or 1.0.7.
 	for _, p := range [][2]string{{"1.007", "1.70"}, {"1.007", "1.0.7"}} {
-		a := bound{v: mustV(t, p[0]), edge: edgeAt}
-		b := bound{v: mustV(t, p[1]), edge: edgeAt}
+		a := bound{v: ptr(mustV(t, p[0])), edge: edgeAt}
+		b := bound{v: ptr(mustV(t, p[1])), edge: edgeAt}
 		if got := cmpBound(a, b); got == 0 {
 			t.Errorf("cmpBound(at(%s), at(%s)) = 0; the two are different releases", p[0], p[1])
 		}
@@ -169,8 +169,8 @@ func TestLeadingZeroSpellings(t *testing.T) {
 // TestBoundEqualSpellings: 1.0 and 1.0.0 are the same version, so bounds
 // built from them must compare equal. Canonicalization depends on this.
 func TestBoundEqualSpellings(t *testing.T) {
-	a := bound{v: mustV(t, "1.0"), edge: edgeAt}
-	b := bound{v: mustV(t, "1.0.0"), edge: edgeAt}
+	a := bound{v: ptr(mustV(t, "1.0")), edge: edgeAt}
+	b := bound{v: ptr(mustV(t, "1.0.0")), edge: edgeAt}
 	if cmpBound(a, b) != 0 {
 		t.Errorf("cmpBound(at(1.0), at(1.0.0)) = %d, want 0", cmpBound(a, b))
 	}
@@ -180,14 +180,14 @@ func TestBoundEqualSpellings(t *testing.T) {
 // public version, so anchoring it to 1.0+a names the same position as
 // anchoring it to 1.0. edgeAboveExact is the edge that does not.
 func TestBoundAboveLocalsIgnoresAnchorLocal(t *testing.T) {
-	plain := bound{v: mustV(t, "1.0"), edge: edgeAboveLocals}
-	local := bound{v: mustV(t, "1.0+a"), edge: edgeAboveLocals}
+	plain := bound{v: ptr(mustV(t, "1.0")), edge: edgeAboveLocals}
+	local := bound{v: ptr(mustV(t, "1.0+a")), edge: edgeAboveLocals}
 	if cmpBound(plain, local) != 0 {
 		t.Errorf("cmpBound(aboveLocals(1.0), aboveLocals(1.0+a)) = %d, want 0",
 			cmpBound(plain, local))
 	}
 
-	exact := bound{v: mustV(t, "1.0+a"), edge: edgeAboveExact}
+	exact := bound{v: ptr(mustV(t, "1.0+a")), edge: edgeAboveExact}
 	if cmpBound(exact, plain) >= 0 {
 		t.Error("aboveExact(1.0+a) must sit below aboveLocals(1.0)")
 	}
