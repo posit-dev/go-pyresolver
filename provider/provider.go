@@ -176,6 +176,7 @@ type Provider struct {
 
 	// tagCompat caches IsCompatible per raw wheel tag: the same few strings recur
 	// across thousands of versions, and parsing one costs about ten allocations.
+	// No lock: a Provider is used by one goroutine, as documented.
 	tagCompat map[string]bool
 
 	// yankFilter is whether this resolution may reject a version for being
