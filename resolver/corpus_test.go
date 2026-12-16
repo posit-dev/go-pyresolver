@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -108,7 +110,7 @@ func corpusOptions() (resolver.Options, error) {
 	}, nil
 }
 
-func readCorpusFixture(t *testing.T, set string) corpusFixture {
+func readCorpusFixture(t testing.TB, set string) corpusFixture {
 	t.Helper()
 	f, err := os.Open(filepath.Join(corpusDir, set, "fixture.json.gz"))
 	if err != nil {
@@ -218,4 +220,57 @@ func TestCorpus(t *testing.T) {
 			}
 		})
 	}
+}
+
+// BenchmarkCorpusWarm re-solves each corpus set over an index that one untimed
+// solve has already primed. pandas-boto3 is left out: one solve takes over 3 s.
+func BenchmarkCorpusWarm(b *testing.B) {
+	for _, set := range []string{"jupyter", "apache-airflow", "homeassistant"} {
+		b.Run(set, func(b *testing.B) {
+			fx := readCorpusFixture(b, set)
+			idx := &warmVersions{
+				ecosystemReplay: newEcosystemReplay(b, set, fx.ecosystemFixture),
+				cache:           map[index.PackageName][]version.Version{},
+			}
+			opts, err := corpusOptions()
+			if err != nil {
+				b.Fatal(err)
+			}
+			roots := mustRequirements(b, readLines(b, filepath.Join(corpusDir, set, "requirements.in"))...)
+			if _, err := resolver.Resolve(context.Background(), roots, idx, opts); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := resolver.Resolve(context.Background(), roots, idx, opts); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// warmVersions caches the parsed version list per package, as RSFIndex does.
+// MockIndex re-parses every version string on each call, which no warm
+// production index does, so it would bury the solver in the profile.
+type warmVersions struct {
+	*ecosystemReplay
+	mu    sync.Mutex
+	cache map[index.PackageName][]version.Version
+}
+
+func (w *warmVersions) Versions(ctx context.Context, pkg index.PackageName) ([]version.Version, error) {
+	w.mu.Lock()
+	vs, ok := w.cache[pkg]
+	w.mu.Unlock()
+	if !ok {
+		var err error
+		if vs, err = w.ecosystemReplay.Versions(ctx, pkg); err != nil {
+			return nil, err
+		}
+		w.mu.Lock()
+		w.cache[pkg] = vs
+		w.mu.Unlock()
+	}
+	return slices.Clone(vs), nil
 }

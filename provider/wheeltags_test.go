@@ -4,6 +4,7 @@ package provider_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -464,4 +465,112 @@ func (o opaqueWrapper) Files(
 	ctx context.Context, pkg index.PackageName, ver version.Version,
 ) ([]index.DistFile, error) {
 	return o.inner.Files(ctx, pkg, ver)
+}
+
+// TestWheelTagVerdictIsNotReparsed asks Candidates about the same version over
+// and over, as the solver does, and caps the allocations of a repeat call. Parsing
+// the 40 tags again each time costs hundreds of allocations.
+func TestWheelTagVerdictIsNotReparsed(t *testing.T) {
+	var wheelTags []string
+	for i := 0; i < 40; i++ {
+		wheelTags = append(wheelTags, "cp27-cp27mu-manylinux1_x86_64")
+	}
+	wheelTags = append(wheelTags, "py3-none-any")
+	idx := tagIndex(t, wheelTags, false, true)
+
+	opts := testOptions(t)
+	opts.WheelTags = tagFilter(t)
+	p := provider.New(context.Background(), idx, opts)
+	pkg := provider.Project(index.NewPackageName("acme"))
+	allowed := atLeast(t, "1.0.0")
+	call := func() {
+		if _, found, _, err := p.Candidates(pkg, allowed); err != nil || !found {
+			t.Fatalf("Candidates: found=%v err=%v", found, err)
+		}
+	}
+	call()
+
+	// Measured on go1.27.5: 238 without the cache, under 60 with it.
+	const ceiling = 60
+	if got := testing.AllocsPerRun(20, call); got > ceiling {
+		t.Fatalf("a repeat Candidates call made %.0f allocations, ceiling %d: wheel tags are being parsed again", got, ceiling)
+	}
+}
+
+// TestUnreadableTagVerdictIsCachedAsIncompatible covers the cached-false path:
+// an unreadable tag asked about again must still be incompatible, and must not
+// be parsed again.
+func TestUnreadableTagVerdictIsCachedAsIncompatible(t *testing.T) {
+	var wheelTags []string
+	for i := 0; i < 40; i++ {
+		wheelTags = append(wheelTags, "not-a-valid-tag-at-all-")
+	}
+	idx := tagIndex(t, wheelTags, false, true)
+
+	opts := testOptions(t)
+	opts.WheelTags = tagFilter(t)
+	p := provider.New(context.Background(), idx, opts)
+	pkg := provider.Project(index.NewPackageName("acme"))
+	allowed := atLeast(t, "1.0.0")
+	call := func() {
+		if _, found, _, err := p.Candidates(pkg, allowed); err != nil || found {
+			t.Fatalf("Candidates: found=%v err=%v, want rejected", found, err)
+		}
+	}
+	call()
+	call()
+
+	// Measured on go1.27.5: 28 with the cache, 68 without.
+	const ceiling = 45
+	if got := testing.AllocsPerRun(20, call); got > ceiling {
+		t.Fatalf("a repeat Candidates call made %.0f allocations, ceiling %d: unreadable tags are being parsed again", got, ceiling)
+	}
+}
+
+// TestCachedTagVerdictsMatchUncached asks one Provider about compatible,
+// incompatible and unreadable tags twice each. The second (cached) answer must
+// equal the first and equal what the Matcher says directly.
+func TestCachedTagVerdictsMatchUncached(t *testing.T) {
+	m := linuxTarget(t)
+	cases := []string{
+		"py3-none-any",
+		"cp311-cp311-manylinux_2_28_x86_64",
+		"cp27-cp27mu-manylinux1_x86_64",
+		"cp311-cp311-win_amd64",
+		"not-a-valid-tag-at-all-",
+	}
+	idx := index.NewMockIndex("test").SetWheelTagsComplete(true)
+	for i, raw := range cases {
+		name := fmt.Sprintf("pkg%d", i)
+		idx.AddVersion(name, "1.0.0")
+		meta, err := index.ParseRecord(index.RawRecord{WheelTags: []string{raw}, TagsCaptured: true})
+		if err != nil {
+			t.Fatalf("ParseRecord: %v", err)
+		}
+		idx.SetMetadata(name, "1.0.0", meta)
+	}
+
+	opts := testOptions(t)
+	opts.WheelTags = tagFilter(t)
+	p := provider.New(context.Background(), idx, opts)
+	for i, raw := range cases {
+		want := false
+		if parsed, err := tags.ParseTag(raw); err == nil {
+			want = m.IsCompatible(parsed)
+		}
+		pkg := provider.Project(index.NewPackageName(fmt.Sprintf("pkg%d", i)))
+		var first bool
+		for round := 0; round < 2; round++ {
+			_, found, _, err := p.Candidates(pkg, atLeast(t, "1.0.0"))
+			if err != nil {
+				t.Fatalf("%s round %d: %v", raw, round, err)
+			}
+			if round == 0 {
+				first = found
+			}
+			if found != first || found != want {
+				t.Errorf("%s round %d: found=%v, first=%v, matcher says %v", raw, round, found, first, want)
+			}
+		}
+	}
 }

@@ -174,6 +174,11 @@ type Provider struct {
 	// admission test.
 	tagFilter bool
 
+	// tagCompat caches IsCompatible per raw wheel tag: the same few strings recur
+	// across thousands of versions, and parsing one costs about ten allocations.
+	// No lock: a Provider is used by one goroutine, as documented.
+	tagCompat map[string]bool
+
 	// yankFilter is whether this resolution may reject a version for being
 	// yanked: an index whose yank data is complete. Settled once, same
 	// reasoning as tagFilter.
@@ -214,6 +219,7 @@ func New(ctx context.Context, idx index.MetadataIndex, opts Options) *Provider {
 		depCalls:             make(map[Package]int),
 		namedPre:             make(map[index.PackageName]bool),
 		tagFilter:            tagFilteringEnabled(idx, opts.WheelTags),
+		tagCompat:            make(map[string]bool),
 		yankFilter:           index.YanksCaptured(idx),
 		rootYankPins:         rootYankPins(opts.Requirements, opts.Environment),
 		yankedOffered:        make(map[yankKey]bool),
