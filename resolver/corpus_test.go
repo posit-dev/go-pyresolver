@@ -28,7 +28,7 @@ import (
 const corpusDir = "testdata/corpus"
 
 // corpusExcludeNewer is the one cutoff of the whole corpus. It is after
-// python-dateutil 4.0.0 (2026-11-01), which the #23391 boto3 walk-down needs.
+// python-dateutil 4.0.0 (2026-11-01), which the boto3 walk-down in the uv parity test needs.
 const corpusExcludeNewer = "2026-12-01T00:00:00Z"
 
 // corpusPython is the interpreter every set resolves for (Home Assistant
