@@ -171,13 +171,13 @@ func TestSolverCountsGate(t *testing.T) {
 
 func TestPeakHeapTolerance(t *testing.T) {
 	base := corpusLine("100", "0", "6000000")
-	if f := run(t, base, corpusLine("100", "0", "6300000")); len(f) != 0 {
-		t.Fatalf("exactly +5%% peak heap is inside the tolerance: %v", f)
+	if f := run(t, base, corpusLine("100", "0", "6600000")); len(f) != 0 {
+		t.Fatalf("exactly +10%% peak heap is inside the tolerance: %v", f)
 	}
 	if f := run(t, base, corpusLine("100", "0", "5000000")); len(f) != 0 {
 		t.Fatalf("a lower peak heap must pass: %v", f)
 	}
-	wantFail(t, run(t, base, corpusLine("100", "0", "6300001")), "BenchmarkCorpusWarm/jupyter", "peakheap-B rose 6000000 -> 6300001")
+	wantFail(t, run(t, base, corpusLine("100", "0", "6600001")), "BenchmarkCorpusWarm/jupyter", "peakheap-B rose 6000000 -> 6600001")
 }
 
 func TestNewUnitsOnPROnlyAreSkipped(t *testing.T) {

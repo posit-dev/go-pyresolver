@@ -27,9 +27,9 @@ type Tolerances struct {
 
 // DefaultTolerances: the worst run-to-run spread measured on the CI-runnable
 // benchmarks (count=10) was 0.87% for B/op and 0.23% for allocs/op. For
-// peakheap-B (median of 9 sampled solves) it was 3.6% over four runs of
-// -bench CorpusWarm at count=10.
-var DefaultTolerances = Tolerances{AllocsPct: 2, BytesPct: 3, PeakHeapPct: 5}
+// peakheap-B (median of 9 sampled solves) it was up to 5.1% over six runs of
+// -bench CorpusWarm at count=10, and 9.3% when a count=5 run was mixed in.
+var DefaultTolerances = Tolerances{AllocsPct: 2, BytesPct: 3, PeakHeapPct: 10}
 
 // gatedMetrics are the units the gate checks, in report order.
 var gatedMetrics = []string{
