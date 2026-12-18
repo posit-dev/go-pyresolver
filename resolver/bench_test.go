@@ -839,6 +839,10 @@ func BenchmarkResolveCold(b *testing.B) {
 				b.StartTimer()
 			}
 			report(b, &c, iters, pinned)
+			// The loop already checked each outcome; a failing entry still has counts.
+			reportSolverStats(b, func() {
+				_, _ = resolver.Resolve(ctx, reqs, freshIndex(b, file), opts)
+			})
 		})
 	}
 }
@@ -888,6 +892,9 @@ func BenchmarkResolveWarm(b *testing.B) {
 				b.StartTimer()
 			}
 			report(b, &c, iters, pinned)
+			reportSolverStats(b, func() {
+				_, _ = resolver.Resolve(ctx, reqs, idx, opts)
+			})
 		})
 	}
 }

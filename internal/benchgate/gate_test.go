@@ -151,6 +151,43 @@ func TestBoundaryIsInclusive(t *testing.T) {
 	wantFail(t, run(t, base, line("100", "1000", "4.001")), "idxcalls/op")
 }
 
+// corpusLine is one CorpusWarm result line with the solver counts and peak heap.
+func corpusLine(decisions, backtracks, peak string) string {
+	return "pkg: p\nBenchmarkCorpusWarm/jupyter-4  1  1 ns/op  " + decisions + " decisions/op  " +
+		backtracks + " backtracks/op  " + peak + " peakheap-B  100 B/op  10 allocs/op\n"
+}
+
+func TestSolverCountsGate(t *testing.T) {
+	base := corpusLine("100", "0", "6000000")
+	if f := run(t, base, base); len(f) != 0 {
+		t.Fatalf("equal counts must pass: %v", f)
+	}
+	if f := run(t, base, corpusLine("99", "0", "6000000")); len(f) != 0 {
+		t.Fatalf("fewer decisions must pass: %v", f)
+	}
+	wantFail(t, run(t, base, corpusLine("101", "0", "6000000")), "BenchmarkCorpusWarm/jupyter", "decisions/op rose 100 -> 101")
+	wantFail(t, run(t, base, corpusLine("100", "1", "6000000")), "BenchmarkCorpusWarm/jupyter", "backtracks/op rose 0 -> 1")
+}
+
+func TestPeakHeapTolerance(t *testing.T) {
+	base := corpusLine("100", "0", "6000000")
+	if f := run(t, base, corpusLine("100", "0", "6300000")); len(f) != 0 {
+		t.Fatalf("exactly +5%% peak heap is inside the tolerance: %v", f)
+	}
+	if f := run(t, base, corpusLine("100", "0", "5000000")); len(f) != 0 {
+		t.Fatalf("a lower peak heap must pass: %v", f)
+	}
+	wantFail(t, run(t, base, corpusLine("100", "0", "6300001")), "BenchmarkCorpusWarm/jupyter", "peakheap-B rose 6000000 -> 6300001")
+}
+
+func TestNewUnitsOnPROnlyAreSkipped(t *testing.T) {
+	// The first PR to add a unit has no baseline for it: it is skipped, not failed.
+	base := "pkg: p\nBenchmarkCorpusWarm/jupyter-4  1  1 ns/op  100 B/op  10 allocs/op\n"
+	if f := run(t, base, corpusLine("100", "0", "6000000")); len(f) != 0 {
+		t.Fatalf("a unit absent from the baseline must be skipped: %v", f)
+	}
+}
+
 func TestProcSuffixIgnored(t *testing.T) {
 	pr := strings.ReplaceAll(mainOut, "-16 ", "-4 ")
 	if f := run(t, mainOut, pr); len(f) != 0 {

@@ -68,6 +68,21 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 	}
 	reqs := mustRequirements(t, "app", "lib==1.0")
 
+	var err error
+	peak, wall := measurePeakHeap(t, func() {
+		_, err = resolver.Resolve(context.Background(), reqs, idx, opts)
+	})
+	if err == nil {
+		t.Fatalf("n=%d: expected a conflict, got a solution", n)
+	}
+	return declinedMeasure{peakMB: float64(peak) / (1 << 20), wall: wall}
+}
+
+// measurePeakHeap runs f and returns its sampled peak HeapAlloc above a
+// baseline taken after runtime.GC(), plus its wall time. Sampling stops the
+// world, so a benchmark calls this outside its timed loop.
+func measurePeakHeap(tb testing.TB, f func()) (peak uint64, wall time.Duration) {
+	tb.Helper()
 	// A low GC percent keeps HeapAlloc close to live heap between cycles.
 	old := debug.SetGCPercent(20)
 	defer debug.SetGCPercent(old)
@@ -76,8 +91,8 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 	var base runtime.MemStats
 	runtime.ReadMemStats(&base)
 
-	var peak atomic.Uint64
-	peak.Store(base.HeapAlloc)
+	var top atomic.Uint64
+	top.Store(base.HeapAlloc)
 	stop, done, ready := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
@@ -91,8 +106,8 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 			}
 			runtime.ReadMemStats(&ms)
 			for {
-				c := peak.Load()
-				if ms.HeapAlloc <= c || peak.CompareAndSwap(c, ms.HeapAlloc) {
+				c := top.Load()
+				if ms.HeapAlloc <= c || top.CompareAndSwap(c, ms.HeapAlloc) {
 					break
 				}
 			}
@@ -103,16 +118,13 @@ func measureDeclined(t *testing.T, n int, shipped bool) declinedMeasure {
 			time.Sleep(200 * time.Microsecond)
 		}
 	}()
-	<-ready // the sampler has taken at least one reading before the solve starts
+	<-ready // the sampler has taken at least one reading before f starts
 	start := time.Now()
-	_, err := resolver.Resolve(context.Background(), reqs, idx, opts)
-	wall := time.Since(start)
+	f()
+	wall = time.Since(start)
 	close(stop)
 	<-done
-	if err == nil {
-		t.Fatalf("n=%d: expected a conflict, got a solution", n)
-	}
-	return declinedMeasure{peakMB: float64(peak.Load()-base.HeapAlloc) / (1 << 20), wall: wall}
+	return top.Load() - base.HeapAlloc, wall
 }
 
 func TestDeclinedVersionsPeakHeapBudget(t *testing.T) {

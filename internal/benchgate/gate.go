@@ -17,20 +17,25 @@ import (
 
 // Tolerances are percent growth allowed over the main median. Count metrics
 // come from the code's own counters and do not drift, so they get zero.
-// allocs/op and B/op move a little with GC and parallelism.
+// allocs/op and B/op move a little with GC and parallelism, and peakheap-B is
+// sampled. decisions/op and backtracks/op are solver counters and do not drift.
 type Tolerances struct {
-	AllocsPct float64
-	BytesPct  float64
+	AllocsPct   float64
+	BytesPct    float64
+	PeakHeapPct float64
 }
 
 // DefaultTolerances: the worst run-to-run spread measured on the CI-runnable
-// benchmarks (count=10) was 0.87% for B/op and 0.23% for allocs/op.
-var DefaultTolerances = Tolerances{AllocsPct: 2, BytesPct: 3}
+// benchmarks (count=10) was 0.87% for B/op and 0.23% for allocs/op. For
+// peakheap-B (median of 9 sampled solves) it was 3.6% over four runs of
+// -bench CorpusWarm at count=10.
+var DefaultTolerances = Tolerances{AllocsPct: 2, BytesPct: 3, PeakHeapPct: 5}
 
 // gatedMetrics are the units the gate checks, in report order.
 var gatedMetrics = []string{
 	"allocs/op", "B/op",
 	"idxcalls/op", "versions/op", "metadata/op", "candvers/op", "idxerrs/op",
+	"decisions/op", "backtracks/op", "peakheap-B",
 }
 
 func (t Tolerances) pct(metric string) float64 {
@@ -39,6 +44,8 @@ func (t Tolerances) pct(metric string) float64 {
 		return t.AllocsPct
 	case "B/op":
 		return t.BytesPct
+	case "peakheap-B":
+		return t.PeakHeapPct
 	}
 	return 0
 }

@@ -4,8 +4,9 @@
 # change is measured. Runs the offline benchmarks on the PR head and on the
 # baseline, one after the other on one runner, then:
 #   - gates on deterministic metrics (internal/benchgate): idxcalls, versions,
-#     metadata, candvers, idxerrs must not rise; allocs/op may rise 2%, B/op 3%
-#     (the measured run-to-run spread at count=10 was 0.23% and 0.87%;
+#     metadata, candvers, idxerrs, decisions, backtracks must not rise;
+#     allocs/op may rise 2%, B/op 3%, peakheap-B 5%
+#     (the measured run-to-run spread at count=10 was 0.23%, 0.87% and 3.6%;
 #     pep440set's B/op and allocs/op did not vary at all, 63s per side);
 #   - prints wall time (sec/op) with benchstat in the job summary. Never gates.
 # Needs no snapshot: the resolver benchmarks use index/testdata/pypi-trimmed.rsf.
