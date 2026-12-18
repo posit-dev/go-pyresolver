@@ -142,10 +142,8 @@ func solveCorpus(t *testing.T, set string) corpusMeasure {
 	}
 	idx := &corpusCounter{ecosystemReplay: newEcosystemReplay(t, set, fx.ecosystemFixture)}
 
-	var solvers []*solver.Solver[provider.Package, pep440set.Set]
-	defer resolver.OnSolver(func(s *solver.Solver[provider.Package, pep440set.Set]) {
-		solvers = append(solvers, s)
-	})()
+	rec, restore := recordSolvers()
+	defer restore()
 
 	opts, err := corpusOptions()
 	if err != nil {
@@ -165,11 +163,65 @@ func solveCorpus(t *testing.T, set string) corpusMeasure {
 
 	m := corpusMeasure{pins: pins(t, res)}
 	m.Fetches = int(idx.versions.Load() + idx.metadata.Load())
-	for _, s := range solvers {
-		m.Decisions += s.Stats.Decisions
-		m.Backtracks += s.Stats.Backtracks
-	}
+	m.Decisions, m.Backtracks = rec.stats()
 	return m
+}
+
+// solverRecorder keeps every solver the resolver builds, one per solve.
+type solverRecorder struct {
+	solvers []*solver.Solver[provider.Package, pep440set.Set]
+}
+
+func recordSolvers() (*solverRecorder, func()) {
+	r := &solverRecorder{}
+	return r, resolver.OnSolver(func(s *solver.Solver[provider.Package, pep440set.Set]) {
+		r.solvers = append(r.solvers, s)
+	})
+}
+
+// stats sums Stats over the recorded solvers, as an upgrade re-solve adds one.
+func (r *solverRecorder) stats() (decisions, backtracks int) {
+	for _, s := range r.solvers {
+		decisions += s.Stats.Decisions
+		backtracks += s.Stats.Backtracks
+	}
+	return decisions, backtracks
+}
+
+// reportSolverStats runs solve twice, untimed, and reports decisions/op and
+// backtracks/op. The counts do not vary, so a second run that differs fails.
+// Call it after the timed loop.
+func reportSolverStats(b *testing.B, solve func()) {
+	b.Helper()
+	var d, bt [2]int
+	for i := range d {
+		rec, restore := recordSolvers()
+		solve()
+		restore()
+		d[i], bt[i] = rec.stats()
+	}
+	if d[0] != d[1] || bt[0] != bt[1] {
+		b.Fatalf("solver counts vary between identical solves: decisions %d vs %d, backtracks %d vs %d",
+			d[0], d[1], bt[0], bt[1])
+	}
+	b.ReportMetric(float64(d[0]), "decisions/op")
+	b.ReportMetric(float64(bt[0]), "backtracks/op")
+}
+
+// peakHeapSamples is how many measured solves reportPeakHeap takes the median
+// of. One sampled peak moved by up to 10% between runs; the median settles it.
+const peakHeapSamples = 9
+
+// reportPeakHeap reports the median peak heap of a few solves as peakheap-B.
+// Call it after the timed loop: sampling stops the world.
+func reportPeakHeap(b *testing.B, solve func()) {
+	b.Helper()
+	peaks := make([]uint64, peakHeapSamples)
+	for i := range peaks {
+		peaks[i], _ = measurePeakHeap(b, solve)
+	}
+	slices.Sort(peaks)
+	b.ReportMetric(float64(peaks[len(peaks)/2]), "peakheap-B")
 }
 
 func TestCorpus(t *testing.T) {
@@ -240,12 +292,17 @@ func BenchmarkCorpusWarm(b *testing.B) {
 			if _, err := resolver.Resolve(context.Background(), roots, idx, opts); err != nil {
 				b.Fatal(err)
 			}
-			b.ReportAllocs()
-			for b.Loop() {
+			solve := func() {
 				if _, err := resolver.Resolve(context.Background(), roots, idx, opts); err != nil {
 					b.Fatal(err)
 				}
 			}
+			b.ReportAllocs()
+			for b.Loop() {
+				solve()
+			}
+			reportSolverStats(b, solve)
+			reportPeakHeap(b, solve)
 		})
 	}
 }
