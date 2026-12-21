@@ -7,7 +7,7 @@ require (
 	github.com/crillab/gophersat v1.4.0
 	github.com/klauspost/compress v1.20.5
 	github.com/posit-dev/go-pubgrub v0.8.0
-	github.com/posit-dev/go-python-packaging v0.14.0
+	github.com/posit-dev/go-python-packaging v0.15.0
 	github.com/rstudio/repository-snapshot-format v0.12.0
 )
 
